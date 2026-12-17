@@ -110,7 +110,7 @@ test('HTTP：GET /state 含 host 节（rows/layer/inheritedOff/effectiveOff）�
   assert.equal(bad.code, 400)
 })
 
-test('rollback 事件按两节实际差异分流（仅 host → host 事件；仅 rows → preset 事件；都变 → 两个；都不变 → 无）', async () => {
+test('rollback 事件按两节实际差异分流（仅 host → host；仅 rows → rows；都变 → 两个；都不变 → 无）', async () => {
   const dir = mk()
   const events = []
   const svc = createScopeSwitchService({ dir, emit: (ev) => events.push(ev) })
@@ -118,24 +118,26 @@ test('rollback 事件按两节实际差异分流（仅 host → host 事件；�
   assert.equal(r1.saved, true)
   assert.equal(svc.writeLastGood(r1.config).ok, true)
   // 仅 host 变化 → 回滚只发 host 事件
-  events.length = 0
   svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w1: { off: ['@probe/b'], on: [] } }, sessions: {} } }))
   events.length = 0
   await svc.rollback(() => true)
   assert.deepEqual(events.map((e) => e.target?.section), ['hostPlugins'])
-  // 仅 rows 变化 → 回滚只发 preset(rows) 事件
+  // 仅 rows 变化（host 不动）→ 回滚只发 rows 事件
   svc.save({ workspaces: { w1: { off: ['r2'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: {} } })
   assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
-  events.length = 0
-  svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w2: { off: ['@probe/c'], on: [] } }, sessions: {} } }))
+  svc.update((cur) => ({ ...cur, workspaces: { w1: { off: ['r3'], on: [] } } }))
   events.length = 0
   await svc.rollback(() => true)
-  assert.deepEqual(events.map((e) => e.target?.section), ['hostPlugins'])
-  // 两节都变 → 两个事件
-  events.length = 0
-  svc.save({ workspaces: { w9: { off: ['rx'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/x'], on: [] } }, sessions: {} } })
+  assert.deepEqual(events.map((e) => e.target?.section), ['rows'])
+  // 都不变 → 回滚不发事件（内容与 lastGood 相同）
   assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
   events.length = 0
+  const rbSame = await svc.rollback(() => true)
+  assert.equal(rbSame.saved, true); assert.equal(rbSame.applied, true)
+  assert.deepEqual(events, [])
+  // 两节都变 → 两个事件
+  svc.save({ workspaces: { w9: { off: ['rx'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/x'], on: [] } }, sessions: {} } })
+  assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
   svc.save({ workspaces: { w9: { off: ['ry'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/y'], on: [] } }, sessions: {} } })
   events.length = 0
   await svc.rollback(() => true)

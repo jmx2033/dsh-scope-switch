@@ -1,12 +1,13 @@
-// 应用/回滚宿主补丁（两阶段：先全量校验，全部通过才写；任一 stale/mismatch → exit 2、零写入）。
+// 应用/回滚宿主补丁（两阶段：先全量校验 → 再全部备份 → 最后写；任一阶段失败零/不继续写）。
 // 操作方向（默认 apply，--restore 回滚）与写入开关（--apply 才写）互相独立：
 //   无参数            → apply 方向 dry-run
 //   --restore         → restore 方向 dry-run（只记录）
 //   --apply           → apply 方向写入
 //   --restore --apply → restore 方向写入
-// apply 校验：当前目标文件哈希 == manifest 原始哈希（写）或 == patched（已写）或 == deployed-previous.json 记录的
-//             上一轮已部署旧补丁哈希（受控迁移；写前把当前文件备份到 backups/pre-apply-<ts>/）；否则 STALE-REFUSED。
-// restore 校验：original 哈希 == manifest。不改 app.asar 本身。
+// apply 校验：当前目标哈希 ∈ { manifest 原件, patched, deployed-previous.json 记录的上一轮已部署旧补丁 }；否则 STALE-REFUSED。
+// restore 校验：original 哈希 == manifest，且当前目标哈希 ∈ { 原件, patched, previous, missing }；否则 STALE-REFUSED。
+// 写入：先对所有 willWrite 且当前非原件的目标完成备份（backups/pre-<dir>-<ts>/），全部成功后才开始写目标；备份失败 exit 3、写失败 exit 4。
+// 不改 app.asar 本身。
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -23,6 +24,7 @@ const args = process.argv.slice(2)
 const restore = args.includes('--restore')
 const write = args.includes('--apply')
 const direction = restore ? 'restore' : 'apply'
+const patchedFileOf = (rel) => path.join(ROOT, 'patched', ...rel.split('/'))
 
 const plans = []
 let refused = 0
@@ -32,18 +34,24 @@ for (const f of manifest.files) {
   const orig = fs.readFileSync(path.join(ROOT, 'original', ...f.rel.split('/')))
   const cur = fs.existsSync(target) ? fs.readFileSync(target) : null
   const curSha = cur ? sha(cur) : 'missing'
+  const patchedPath = patchedFileOf(f.rel)
+  const hasPatched = fs.existsSync(patchedPath)
+  const patchedSha = hasPatched ? sha(fs.readFileSync(patchedPath)) : null
+  const prevs = Array.isArray(prevMap[f.rel]) ? prevMap[f.rel] : []
+  const isPrev = prevs.includes(curSha)
   if (restore) {
     const origOk = sha(orig) === f.sha256
     if (!origOk) { refused++; plans.push({ line: `restore REFUSED ${f.rel}: original hash mismatch` }); continue }
-    plans.push({ rel: f.rel, origSha: f.sha256, target, content: orig, willWrite: write && curSha !== f.sha256, line: `restore${write ? ':write' : ':dry'} ${f.rel} origOk=true cur=${curSha.slice(0, 10)}` })
+    if (curSha !== f.sha256 && curSha !== patchedSha && !isPrev && curSha !== 'missing') {
+      refused++
+      plans.push({ stale: true, line: `restore STALE-REFUSED ${f.rel}: current=${curSha.slice(0, 10)} unknown (not original/patched/previous)` })
+      continue
+    }
+    plans.push({ rel: f.rel, origSha: f.sha256, target, content: orig, willWrite: write && curSha !== f.sha256, line: `restore${write ? ':write' : ':dry'} ${f.rel} origOk=true cur=${curSha.slice(0, 10)} prevMatch=${isPrev}` })
     continue
   }
-  const patchedPath = path.join(ROOT, 'patched', ...f.rel.split('/'))
-  if (!fs.existsSync(patchedPath)) { plans.push({ line: `${direction}${write ? ':write' : ':dry'} ${f.rel} skip (no patched file)` }); continue }
+  if (!hasPatched) { plans.push({ line: `${direction}${write ? ':write' : ':dry'} ${f.rel} skip (no patched file)` }); continue }
   const patched = fs.readFileSync(patchedPath)
-  const patchedSha = sha(patched)
-  const prevs = Array.isArray(prevMap[f.rel]) ? prevMap[f.rel] : []
-  const isPrev = prevs.includes(curSha)
   if (curSha !== f.sha256 && curSha !== patchedSha && !isPrev) {
     refused++
     plans.push({ stale: true, line: `${direction} STALE-REFUSED ${f.rel}: current=${curSha.slice(0, 10)} neither original nor patched` })
@@ -58,25 +66,32 @@ if (refused > 0) {
   console.log(`REFUSED: ${refused} file(s) stale/mismatched — nothing written.`)
   process.exit(2)
 }
+if (!write) console.log('dry-run: no changes.')
 if (write) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  for (const p of plans) {
-    if (p.willWrite && p.target !== undefined) {
-      // 写前备份：当前文件不是 manifest 原件（已打过补丁/旧补丁）→ 存到 backups/pre-<direction>-<ts>/
-      try {
-        if (fs.existsSync(p.target)) {
-          const curBuf = fs.readFileSync(p.target)
-          if (sha(curBuf) !== p.origSha) {
-            const bk = path.join(ROOT, 'backups', 'pre-' + direction + '-' + stamp, ...p.rel.split('/'))
-            fs.mkdirSync(path.dirname(bk), { recursive: true })
-            fs.writeFileSync(bk, curBuf)
-            console.log('  backup', bk)
-          }
-        }
-      } catch (e) { console.log('  backup failed — abort before writing:', String(e && e.message || e)); process.exit(3) }
+  const toWrite = plans.filter((p) => p.willWrite && p.target !== undefined)
+  // 阶段 1：先把所有「当前非 manifest 原件」的目标备份完（任何失败 → 还没有写任何目标）
+  const backups = []
+  try {
+    for (const p of toWrite) {
+      if (!fs.existsSync(p.target)) continue
+      const curBuf = fs.readFileSync(p.target)
+      if (sha(curBuf) === p.origSha) continue
+      backups.push({ rel: p.rel, buf: curBuf })
+    }
+    for (const b of backups) {
+      const bk = path.join(ROOT, 'backups', 'pre-' + direction + '-' + stamp, ...b.rel.split('/'))
+      fs.mkdirSync(path.dirname(bk), { recursive: true })
+      fs.writeFileSync(bk, b.buf)
+      console.log('  backup', bk)
+    }
+  } catch (e) { console.log('backup failed — abort before writing any target:', String(e && e.message || e)); process.exit(3) }
+  // 阶段 2：全部写目标
+  try {
+    for (const p of toWrite) {
       fs.mkdirSync(path.dirname(p.target), { recursive: true })
       fs.writeFileSync(p.target, p.content)
       console.log('  wrote', p.target)
     }
-  }
-} else console.log('dry-run: no changes.')
+  } catch (e) { console.log('write failed:', String(e && e.message || e)); process.exit(4) }
+}
