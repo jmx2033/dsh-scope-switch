@@ -1,0 +1,175 @@
+// host 插件层（hostPlugins）：policy / config 三块 / service hostOffForSession / HTTP host 节 / apply 事件分流与行源
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { createScopeSwitchService, createHttpHandler, apply as pluginApply } from '../lib/index.js'
+import { resolveHostOff } from '../lib/policy.js'
+
+const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'scope-switch-host-'))
+
+const callHttp = async (svc, method, url, body) => {
+  const h = createHttpHandler(svc)
+  const req = new EventEmitter(); req.method = method; req.url = url
+  const res = { statusCode: 200, setHeader() {}, end(s) { this.out = s } }
+  const p = h(req, res)
+  if (method === 'POST') { if (body !== undefined) req.emit('data', JSON.stringify(body)); req.emit('end') }
+  await p
+  return { code: res.statusCode, body: JSON.parse(res.out) }
+}
+const hostLayer = (off = [], on = []) => ({ off, on })
+
+test('policy：resolveHostOff（session > workspace；on 撤销 off）', () => {
+  assert.deepEqual(resolveHostOff({}), [])
+  assert.deepEqual(resolveHostOff({ workspace: hostLayer(['a', 'b'], []) }), ['a', 'b'])
+  assert.deepEqual(resolveHostOff({ workspace: hostLayer(['a', 'b'], ['b']) }), ['a'])
+  assert.deepEqual(resolveHostOff({ workspace: hostLayer(['a'], []), session: hostLayer(['c'], ['a']) }), ['c'])
+  assert.deepEqual(resolveHostOff({ workspace: { off: ['a'], on: ['a'] } }), [])
+})
+
+test('config：hostPlugins 校验/保存/update 保留/rollback 三块（旧 lastGood 缺 host 按空）', async () => {
+  const dir = mk()
+  const svc = createScopeSwitchService({ dir })
+  // 非法 hostPlugins → schema 拒绝
+  const bad = svc.save({ workspaces: {}, sessions: {}, hostPlugins: { workspaces: { w1: { off: 'x', on: [] } }, sessions: {} } })
+  assert.equal(bad.saved, false)
+  // 合法保存三块
+  const r1 = svc.save({ workspaces: { w1: { off: ['r'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: { s1: { off: ['@probe/b'], on: [] } } } })
+  assert.equal(r1.saved, true); assert.equal(r1.version, 1)
+  assert.deepEqual(svc.readState().config.hostPlugins.workspaces.w1.off, ['@probe/a'])
+  // lastGood（三块，version 与当前一致）→ 之后的改动可回滚回它
+  assert.equal(svc.writeLastGood(r1.config).ok, true)
+  // update 传入三块；只改 sessions → hostPlugins 保留
+  const u = svc.update((cur) => {
+    assert.deepEqual(cur.hostPlugins.workspaces.w1.off, ['@probe/a'])
+    assert.deepEqual(cur.hostPlugins.sessions.s1.off, ['@probe/b'])
+    return { workspaces: cur.workspaces, sessions: { s9: { off: ['r2'], on: [] } }, hostPlugins: cur.hostPlugins }
+  })
+  assert.equal(u.saved, true)
+  assert.deepEqual(svc.readState().config.hostPlugins.sessions.s1.off, ['@probe/b'])
+  // 改成空 host 后再 rollback → 恢复三块
+  svc.save({ workspaces: {}, sessions: {}, hostPlugins: { workspaces: {}, sessions: { s1: { off: [], on: [] } } } })
+  const rb = await svc.rollback(() => true)
+  assert.equal(rb.saved, true); assert.equal(rb.applied, true)
+  const after = svc.readState().config
+  assert.deepEqual(after.workspaces.w1.off, ['r'])
+  assert.deepEqual(after.hostPlugins.workspaces.w1.off, ['@probe/a'])
+  assert.deepEqual(after.hostPlugins.sessions.s1.off, ['@probe/b'])
+  // 旧 lastGood 缺 hostPlugins → 回滚后无 hostPlugins 字段（视作空）
+  const oldLast = { ...after }; delete oldLast.hostPlugins
+  assert.equal(svc.writeLastGood(oldLast).ok, true)
+  svc.save({ workspaces: {}, sessions: {}, hostPlugins: { workspaces: { w2: { off: ['x'], on: [] } }, sessions: {} } })
+  await svc.rollback(() => true)
+  assert.equal(svc.readState().config.hostPlugins, undefined)
+})
+
+test('service：hostOffForSession（workspace 归属 + session 覆盖/on）', () => {
+  const dir = mk()
+  const svc = createScopeSwitchService({ dir, workspaceIdForSession: (sid) => (sid === 's1' || sid === 's2' ? 'w1' : undefined) })
+  assert.deepEqual(svc.hostOffForSession('s1'), [])
+  svc.save({ workspaces: {}, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: { s1: { off: ['@probe/b'], on: ['@probe/a'] } } } })
+  assert.deepEqual(svc.hostOffForSession('s1'), ['@probe/b'])
+  assert.deepEqual(svc.hostOffForSession('s2'), ['@probe/a'])
+  assert.deepEqual(svc.hostOffForSession('nope'), [])
+  assert.deepEqual(svc.hostOffForSession(undefined), [])
+})
+
+test('HTTP：GET /state 含 host 节（rows/layer/inheritedOff/effectiveOff）；POST /apply section 分流且互不覆盖', async () => {
+  const dir = mk()
+  const svc = createScopeSwitchService({
+    dir,
+    listRows: () => [{ id: 'row-a', label: 'A', enabled: true }],
+    listHostPlugins: async () => [{ id: '@local/dsh-xfy-status', label: '@local/dsh-xfy-status', enabled: true }],
+  })
+  const s0 = await callHttp(svc, 'GET', '/plugins/dsh-scope-switch/state?kind=workspace&workspaceId=w1')
+  assert.equal(s0.code, 200)
+  assert.equal(s0.body.host.rows.length, 1)
+  assert.deepEqual(s0.body.host.layer, { off: [], on: [] })
+  // host 层保存（workspace）→ rows 节不受影响；再保存 rows 节 → hostPlugins 不丢
+  const a1 = await callHttp(svc, 'POST', '/plugins/dsh-scope-switch/apply', { kind: 'workspace', id: 'w1', section: 'hostPlugins', off: ['@local/dsh-xfy-status'], on: [] })
+  assert.equal(a1.code, 200); assert.equal(a1.body.saved, true)
+  assert.deepEqual(svc.readState().config.hostPlugins.workspaces.w1.off, ['@local/dsh-xfy-status'])
+  assert.equal(svc.readState().config.workspaces.w1, undefined)
+  const a2 = await callHttp(svc, 'POST', '/plugins/dsh-scope-switch/apply', { kind: 'workspace', id: 'w1', off: ['row-a'], on: [] })
+  assert.equal(a2.code, 200)
+  assert.deepEqual(svc.readState().config.workspaces.w1.off, ['row-a'])
+  assert.deepEqual(svc.readState().config.hostPlugins.workspaces.w1.off, ['@local/dsh-xfy-status'])
+  const s1 = await callHttp(svc, 'GET', '/plugins/dsh-scope-switch/state?kind=workspace&workspaceId=w1')
+  assert.deepEqual(s1.body.host.effectiveOff, ['@local/dsh-xfy-status'])
+  assert.deepEqual(s1.body.effectiveOff, ['row-a'])
+  // session 继承 workspace host off + 自身 on 撤销
+  await callHttp(svc, 'POST', '/plugins/dsh-scope-switch/apply', { kind: 'session', id: 's1', section: 'hostPlugins', off: [], on: ['@local/dsh-xfy-status'] })
+  const s2 = await callHttp(svc, 'GET', '/plugins/dsh-scope-switch/state?kind=session&sessionId=s1&workspaceId=w1')
+  assert.deepEqual(s2.body.host.inheritedOff, ['@local/dsh-xfy-status'])
+  assert.deepEqual(s2.body.host.effectiveOff, [])
+  assert.deepEqual(s2.body.host.layer, { off: [], on: ['@local/dsh-xfy-status'] })
+  // 非法 section
+  const bad = await callHttp(svc, 'POST', '/plugins/dsh-scope-switch/apply', { kind: 'workspace', id: 'w1', section: 'nope', off: [], on: [] })
+  assert.equal(bad.code, 400)
+})
+
+test('rollback 事件按两节实际差异分流（仅 host → host 事件；仅 rows → preset 事件；都变 → 两个；都不变 → 无）', async () => {
+  const dir = mk()
+  const events = []
+  const svc = createScopeSwitchService({ dir, emit: (ev) => events.push(ev) })
+  const r1 = svc.save({ workspaces: { w1: { off: ['r'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: {} } })
+  assert.equal(r1.saved, true)
+  assert.equal(svc.writeLastGood(r1.config).ok, true)
+  // 仅 host 变化 → 回滚只发 host 事件
+  events.length = 0
+  svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w1: { off: ['@probe/b'], on: [] } }, sessions: {} } }))
+  events.length = 0
+  await svc.rollback(() => true)
+  assert.deepEqual(events.map((e) => e.target?.section), ['hostPlugins'])
+  // 仅 rows 变化 → 回滚只发 preset(rows) 事件
+  svc.save({ workspaces: { w1: { off: ['r2'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: {} } })
+  assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
+  events.length = 0
+  svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w2: { off: ['@probe/c'], on: [] } }, sessions: {} } }))
+  events.length = 0
+  await svc.rollback(() => true)
+  assert.deepEqual(events.map((e) => e.target?.section), ['hostPlugins'])
+  // 两节都变 → 两个事件
+  events.length = 0
+  svc.save({ workspaces: { w9: { off: ['rx'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/x'], on: [] } }, sessions: {} } })
+  assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
+  events.length = 0
+  svc.save({ workspaces: { w9: { off: ['ry'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/y'], on: [] } }, sessions: {} } })
+  events.length = 0
+  await svc.rollback(() => true)
+  assert.deepEqual(events.map((e) => e.target?.section).sort(), ['hostPlugins', 'rows'])
+})
+
+test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行）；事件按 section 分流', async () => {
+  const dir = mk()
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  const emitted = []
+  const ctx = {
+    get: (n) => {
+      if (n === 'pluginManager') return { listBundles: async () => [
+        { name: '@local/dsh-xfy-status', title: '', installed: true, enabled: true },
+        { name: 'not-installed', installed: false },
+        { name: 'no-flag' },
+      ] }
+      return undefined
+    },
+    emit: (name, ev) => emitted.push({ name, ev }),
+    provide: () => {},
+  }
+  try {
+    const svc = pluginApply(ctx)
+    const rows = await svc.listHostPlugins()
+    assert.deepEqual(rows.map((r) => r.id), ['@local/dsh-xfy-status', 'no-flag'])
+    // host section 保存 → host-plugins/effective-saved；默认 rows → agent-preset/effective-saved
+    svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w1: { off: ['@local/dsh-xfy-status'], on: [] } }, sessions: {} } }), { target: { kind: 'workspace', id: 'w1', section: 'hostPlugins' } })
+    svc.update((cur) => ({ ...cur, workspaces: { w1: { off: ['row-a'], on: [] } } }), { target: { kind: 'workspace', id: 'w1', section: 'rows' } })
+    assert.deepEqual(emitted.map((e) => e.name), ['host-plugins/effective-saved', 'agent-preset/effective-saved'])
+    assert.equal(emitted[0].ev.target.section, 'hostPlugins')
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  }
+})

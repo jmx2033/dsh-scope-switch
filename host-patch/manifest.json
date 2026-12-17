@@ -1,0 +1,57 @@
+{
+  "createdAt": "2026-12-17T10:40:28.428Z",
+  "appDsh": "D:\\DeepSeek Harness\\resources\\app\\dsh\\node_modules\\@deepseek-ai",
+  "files": [
+    {
+      "rel": "dsh-agent-preset-registry/lib/index.js",
+      "bytes": 32189,
+      "sha256": "7365e9c7ce8442bb11df4c94a0c0f152be5fb18001dc60c740d07224bb80da18",
+      "missing": false
+    },
+    {
+      "rel": "dsh-scope/lib/index.js",
+      "bytes": 12151,
+      "sha256": "2829df71d76e08941457d4dd173eac60783e55354921137c8b75e8b5c0d2ecca",
+      "missing": false
+    },
+    {
+      "rel": "dsh-tools/lib/index.js",
+      "bytes": 27559,
+      "sha256": "bf71a6ce1e95c5dfba06be7f69827bab19c5d2d9cf272875d92013ba2a8dadb0",
+      "missing": false
+    },
+    {
+      "rel": "dsh-system-prompt/lib/index.js",
+      "bytes": 19996,
+      "sha256": "619c2f5d6291377e85eb2a682476ab5fa96a2c5e03230fbf0ed6c4d06fa704ac"
+    },
+    {
+      "rel": "dsh-skill/lib/index.js",
+      "bytes": 23721,
+      "sha256": "4b88621be4e7ff09b05c175fc6dcb67e77a22e5c5570e3aa603338b2937ea791"
+    },
+    {
+      "rel": "dsh-agent-loop/lib/index.js",
+      "bytes": 67548,
+      "sha256": "f09f60814d4e96a880f41b9fc3832f33c56a28f954f48810d8439ce83ad6ffa8"
+    },
+    {
+      "rel": "dsh-subagent/lib/index.js",
+      "bytes": 140070,
+      "sha256": "47837c0cd3cd8259fbdd14b7a477f3df3f928946c5b9e261f35a883411ba3697",
+      "missing": false
+    },
+    {
+      "rel": "dsh-api-session-controller/lib/index.js",
+      "bytes": 162928,
+      "sha256": "c6ce8f8014d943c8f2dceaf7a9b184a56b2de757de6097938646549d2d2a9087",
+      "missing": false
+    },
+    {
+      "rel": "dsh-commands/lib/index.js",
+      "bytes": 20129,
+      "sha256": "88909a0915e4e3b2148c72a912987c3e29ba025b5dea589a0f4543040dc34750",
+      "missing": false
+    }
+  ]
+}

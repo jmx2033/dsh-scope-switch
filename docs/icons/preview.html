@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>dsh-scope-switch 图标与菜单项预览</title>
+<style>
+  :root{ --bg:#11151c; --fg:#e6e6e6; --dim:#8b93a1; --line:rgba(255,255,255,.14); --acc:#6ea8fe; }
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{padding:28px 32px;max-width:980px}
+  h2{font-size:13px;letter-spacing:.08em;color:var(--dim);font-weight:600;text-transform:uppercase;margin:26px 0 12px}
+  .row{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .cell{background:#1a1f28;border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .cell span{font-size:11px;color:var(--dim)}
+  .light{background:#f4f6fa;border-color:#dfe4ec}
+  .light span{color:#5b636f}
+  .light svg{color:#1d222b}
+  .menu{width:260px;background:#20242c;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 18px 48px rgba(0,0,0,.45)}
+  .item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:13px}
+  .item .ico{width:16px;height:16px;color:#cfd6e2;display:flex}
+  .item .hint{margin-left:auto;color:var(--dim);font-size:12px}
+  .item.ours{background:rgba(110,168,254,.12);color:#cfe0ff}
+  .item.ours .ico{color:var(--acc)}
+  .panel{width:420px;background:#20242c;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .phead{display:flex;align-items:center;gap:9px;padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600}
+  .pbody{padding:10px 14px;color:var(--dim);font-size:12.5px}
+  .prow{display:flex;align-items:center;gap:10px;padding:7px 0;color:var(--fg);font-size:13px}
+  .prow .mod{color:var(--dim);font-size:12px}
+  .sw{margin-left:auto;width:34px;height:18px;border-radius:9px;background:rgba(110,168,254,.85);position:relative;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:#0e1218}
+  .sw.off{background:rgba(255,255,255,.16)}
+  .sw.off::after{right:auto;left:2px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+</style></head>
+<body><div class="wrap">
+
+<h2>1 · 图标（16 / 24 / 48，深底）</h2>
+<div class="grid">
+  <div class="cell"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="currentColor" stroke="none"/></svg><span>工作区 16</span></div>
+  <div class="cell"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="currentColor" stroke="none"/></svg><span>工作区 24</span></div>
+  <div class="cell"><svg width="48" height="48" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="currentColor" stroke="none"/></svg><span>工作区 48</span></div>
+  <div class="cell"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/></svg><span>会话 16</span></div>
+  <div class="cell"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/></svg><span>会话 24</span></div>
+  <div class="cell"><svg width="48" height="48" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/></svg><span>会话 48</span></div>
+  <div class="cell light"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="currentColor" stroke="none"/></svg><span>浅底 24</span></div>
+  <div class="cell light"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/></svg><span>浅底 24</span></div>
+</div>
+
+<h2>2 · 两处菜单里长什么样</h2>
+<div class="row">
+  <div class="menu">
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4.2h11M2.5 8h7.4M2.5 11.8h5"/></svg></span>重命名</div>
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.6h10v7.2H3z"/><path d="M2 4.6l6 4.2 6-4.2"/></svg></span>在文件夹显示</div>
+    <div class="item ours"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="currentColor" stroke="none"/></svg></span>插件开关…<span class="hint">关闭 2 项</span></div>
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.6l4.4 2.5v5.8L8 13.4 3.6 10.9V5.1z"/></svg></span>删除工作区</div>
+  </div>
+  <div class="menu">
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.4l1.7 3.5 3.9.5-2.8 2.7.7 3.8L8 11.1l-3.5 1.8.7-3.8L2.4 6.4l3.9-.5z"/></svg></span>收藏</div>
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M3 8h10M3 12h6"/></svg></span>重命名</div>
+    <div class="item ours"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/></svg></span>插件开关…<span class="hint">继承工作区</span></div>
+    <div class="item"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10v7H3z"/><path d="M6 13.2h4"/></svg></span>归档会话</div>
+  </div>
+</div>
+
+<h2>3 · 面板（工作区 / 会话）</h2>
+<div class="row">
+  <div class="panel">
+    <div class="phead"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6ea8fe" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.9" width="11.6" height="10.2" rx="2.1"/><rect x="4.6" y="7" width="6.8" height="3.1" rx="1.55"/><circle cx="9.9" cy="8.55" r="0.95" fill="#6ea8fe" stroke="none"/></svg>插件开关 · 工作区「dsh-plugins」</div>
+    <div class="pbody">
+      <div class="prow"><span>Web 工具</span><span class="mod">tool-web</span><span class="sw"></span></div>
+      <div class="prow"><span>办公文档</span><span class="mod">tool-office</span><span class="sw off"></span></div>
+      <div class="prow"><span>定时任务</span><span class="mod">tool-schedule</span><span class="sw off"></span></div>
+      <div style="margin-top:8px">关闭后，该工作区新开会话不再装载这几行；已开始的会话在本轮结束后切换。</div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="phead"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6ea8fe" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/><rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/><circle cx="9.9" cy="7.4" r="0.9" fill="#6ea8fe" stroke="none"/></svg>插件开关 · 本会话</div>
+    <div class="pbody">
+      <div class="prow"><span>Web 工具</span><span class="mod">工作区：关</span><span class="sw"></span></div>
+      <div class="prow"><span>办公文档</span><span class="mod">继承</span><span class="sw off"></span></div>
+      <div class="prow"><span>定时任务</span><span class="mod">本会话：开</span><span class="sw"></span></div>
+      <div style="margin-top:8px">三态：继承 → 强制开 → 强制关。本会话的设置优先于工作区。</div>
+    </div>
+  </div>
+</div>
+
+</div></body></html>

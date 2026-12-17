@@ -1,0 +1,12 @@
+no off list = dup,rt-a,rt-b,skill-a1,skill-b1
+PASS no off：含 skill-a1, skill-b1, rt-a, rt-b, dup（5 个） — dup,rt-a,rt-b,skill-a1,skill-b1
+A off=a list = dup,rt-b,skill-b1
+PASS A off=plugin-a：只剩 b 的（dup,rt-b,skill-b1） — dup,rt-b,skill-b1
+PASS A off=plugin-a 不影响 B（仍 5 个）
+PASS snapshot(A, off a)：complete=true 且不含 a 的 skill — ["dup/prov-b","rt-b/runtime","skill-b1/prov-b"]
+PASS get(A, skill-a1)=undefined；get(A, skill-b1) 有定义
+PASS 撤销 off 后 A 恢复 5 个（缓存 key 含 off → 不会命中旧过滤结果） — dup,rt-a,rt-b,skill-a1,skill-b1
+PASS 再次 off → 重算回 3 个
+PASS R1: 冷 lease scope {sessionId:"sess-a"} off=a → 仅 b 的（dup,rt-b,skill-b1） — dup,rt-b,skill-b1
+SUMMARY pass=8 fail=0
+EXIT=0

@@ -1,0 +1,13 @@
+PASS Loader 服务可用（root.get("loader") 有 create）
+entries created: {"eA":"pkg-a","eB":"pkg-b"} | records: [{"tag":"a","sameCtx":false,"sameFiber":true,"svcCtxFiberEntryId":"pkg-a","svcCtxFiberEntryName":"file:///C:/Users/MQ223/AppData/Local/Temp/host-mask-probe-CK2jIU/plugin-a.mjs","callerFiberEntryId":"pkg-a","callerIsRoot":false},{"tag":"b","sameCtx":false,"sameFiber":true,"svcCtxFiberEntryId":"pkg-b","svcCtxFiberEntryName":"file:///C:/Users/MQ223/AppData/Local/Temp/host-mask-probe-CK2jIU/plugin-b.mjs","callerFiberEntryId":"pkg-b","callerIsRoot":false}]
+PASS 两个 dummy 插件都注册成功（A/B 都有记录） — ["a","b"]
+NOTE: this.ctx !== callerCtx (sameCtx=false)；owner 依据是 fiber.entry.options.id/name 与调用方一致，不是对象同一性
+PASS A：owner 可取且两方一致：this.ctx.fiber.entry.options.id === 调用方 entry id === pkg-a
+PASS B：同上，=== pkg-b
+PASS fiber 引用是否相同（仅记录，不作为 owner 断言） — sameFiber=true
+PASS this.ctx.fiber.entry.options.id 可取（=== "pkg-a"） — pkg-a
+PASS options.name 为模块 specifier（file URL） — file:///C:/Users/MQ223/AppData/Local/Temp/host-mask-probe-CK2jIU/plugin-a.mjs
+loader.entries count= 2 id sample= [ 'pkg-a', 'pkg-b' ]
+PASS loader.entries() 恰为 pkg-a、pkg-b（精确集合） — ["pkg-a","pkg-b"]
+SUMMARY pass=8 fail=0
+EXIT=0

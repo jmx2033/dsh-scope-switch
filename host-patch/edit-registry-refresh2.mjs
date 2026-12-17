@@ -1,0 +1,27 @@
+// refresh 修复：并发事件不丢（pending 循环）、与 select 的 switches 排队、走 recompose（tools/change）、composeFrom 存 sessionCtx
+import fs from 'node:fs'
+const mf = 'D:/dsh-plugins/dsh-scope-switch/host-patch/make-patches.mjs'
+let t = fs.readFileSync(mf, 'utf8')
+const rep = (a, b, label) => { if (!t.includes(a)) { console.log('MISS', label); process.exitCode = 1; return } t = t.replace(a, b); console.log('OK', label) }
+
+const oldA = String.raw`\t\tscheduleRefresh() {\n\t\t\tif (this.refreshing !== void 0) return this.refreshing;\n\t\t\tthis.refreshing = Promise.resolve().then(() => this.refreshApplied()).finally(() => { this.refreshing = void 0; });\n\t\t\treturn this.refreshing;\n\t\t}\n\t\tasync refreshApplied() {\n\t\t\tconst entries = [...this.applied.entries()];\n\t\t\tfor (const [ctx, record] of entries) {\n\t\t\t\ttry {\n\t\t\t\t\tif (this.applied.get(ctx) !== record) continue;\n\t\t\t\t\tawait this.mount(ctx, record.requestedBaseId, record.sessionCtx ?? void 0);\n\t\t\t\t} catch (error) {\n\t\t\t\t\tthis.emitApplied({ sessionId: record.sessionCtx?.sessionId, ok: false, appliedVersion: record.configVersion, appliedSignature: record.signature, requestedConfigVersion: 0, requestedSignature: "", reason: String(error && error.message || error) });\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\temitApplied(payload) {`
+const newA = String.raw`\t\tscheduleRefresh() {\n\t\t\tthis.refreshPending = true;\n\t\t\tif (this.refreshing === void 0) {\n\t\t\t\tthis.refreshing = (async () => {\n\t\t\t\t\ttry {\n\t\t\t\t\t\twhile (this.refreshPending) {\n\t\t\t\t\t\t\tthis.refreshPending = false;\n\t\t\t\t\t\t\tawait this.refreshApplied();\n\t\t\t\t\t\t}\n\t\t\t\t\t} finally {\n\t\t\t\t\t\tthis.refreshing = void 0;\n\t\t\t\t\t}\n\t\t\t\t})();\n\t\t\t}\n\t\t\treturn this.refreshing;\n\t\t}\n\t\tasync refreshApplied() {\n\t\t\tconst ctxs = [...this.applied.keys()];\n\t\t\tfor (const ctx of ctxs) {\n\t\t\t\tconst rec = this.applied.get(ctx);\n\t\t\t\tif (rec === void 0) continue;\n\t\t\t\tconst sid = rec.sessionCtx?.sessionId;\n\t\t\t\tconst run = (sid !== void 0 ? this.switches.get(sid) ?? Promise.resolve() : Promise.resolve()).then(async () => {\n\t\t\t\t\tconst cur = this.applied.get(ctx);\n\t\t\t\t\tif (cur === void 0) return;\n\t\t\t\t\tawait this.recompose(ctx, cur.requestedBaseId, cur.sessionCtx ?? void 0);\n\t\t\t\t});\n\t\t\t\tif (sid !== void 0) this.switches.set(sid, run.catch(() => void 0));\n\t\t\t\ttry {\n\t\t\t\t\tawait run;\n\t\t\t\t} catch (error) {\n\t\t\t\t\tconst old = this.applied.get(ctx);\n\t\t\t\t\tthis.emitApplied({ sessionId: sid, ok: false, appliedVersion: old !== void 0 ? old.configVersion : 0, appliedSignature: old !== void 0 ? old.signature : "", requestedConfigVersion: 0, requestedSignature: "", reason: String(error && error.message || error) });\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\temitApplied(payload) {`
+rep(oldA, newA, 'refresh-rewrite')
+
+const oldB = String.raw`\t\t\tthis.commitApplied(ctx, generation, {\n\t\t\t\trequestedBaseId: parentApplied !== void 0 ? parentApplied.requestedBaseId : generation.mount.presetId,\n\t\t\t\tbaseId: parentApplied !== void 0 ? parentApplied.baseId : generation.mount.presetId,\n\t\t\t\tsignature: parentApplied !== void 0 ? parentApplied.signature : "",\n\t\t\t\tconfigVersion: parentApplied !== void 0 ? parentApplied.configVersion : 0\n\t\t\t}, void 0, false);`
+const newB = String.raw`\t\t\tconst childKey = scopeOf(ctx);\n\t\t\tconst inherited = parentApplied !== void 0 && parentApplied.sessionCtx !== null && parentApplied.sessionCtx !== void 0 ? { ...parentApplied.sessionCtx, ...childKey !== void 0 && typeof childKey.id === "string" ? { sessionId: childKey.id } : {} } : void 0;\n\t\t\tthis.commitApplied(ctx, generation, {\n\t\t\t\trequestedBaseId: parentApplied !== void 0 ? parentApplied.requestedBaseId : generation.mount.presetId,\n\t\t\t\tbaseId: parentApplied !== void 0 ? parentApplied.baseId : generation.mount.presetId,\n\t\t\t\tsignature: parentApplied !== void 0 ? parentApplied.signature : "",\n\t\t\t\tconfigVersion: parentApplied !== void 0 ? parentApplied.configVersion : 0\n\t\t\t}, inherited, false);`
+rep(oldB, newB, 'composeFrom-sessionCtx')
+
+fs.writeFileSync(mf, t)
+
+// verify-registry 静态断言更新
+const vf = 'D:/dsh-plugins/dsh-scope-switch/host-patch/verify-registry.mjs'
+let v = fs.readFileSync(vf, 'utf8')
+const vo = "  check('refreshApplied 逐条 mount（record.sessionCtx）+ 失败 emitApplied ok:false', src.includes('await this.mount(ctx, record.requestedBaseId, record.sessionCtx ?? void 0);') && src.includes('ok: false, appliedVersion: record.configVersion'))"
+const vn = [
+  "  check('refresh：pending 循环（并发事件不丢）', src.includes('this.refreshPending = true;') && src.includes('while (this.refreshPending) {'))",
+  "  check('refresh：与 select 的 switches 排队 + 走 recompose（emit tools/change）', src.includes('this.switches.set(sid, run.catch(() => void 0));') && src.includes('await this.recompose(ctx, cur.requestedBaseId, cur.sessionCtx ?? void 0);'))",
+  "  check('refresh：失败路径 emitApplied ok:false 带旧 applied', src.includes('ok: false, appliedVersion: old !== void 0 ? old.configVersion : 0'))",
+  "  check('composeFrom：继承父 sessionCtx（sessionId 用子 key.id）', src.includes('...parentApplied.sessionCtx, ...childKey !== void 0 && typeof childKey.id === \"string\" ? { sessionId: childKey.id } : {}'))",
+].join('\n')
+if (!v.includes(vo)) { console.log('MISS verify-static'); process.exitCode = 1 } else { v = v.replace(vo, vn); fs.writeFileSync(vf, v); console.log('OK verify-static') }

@@ -1,0 +1,74 @@
+setup: loader + registry constructed; baseUrl = file:///D:/dsh-plugins/dsh-scope-switch/prototype/
+PASS [S1] base 挂载后 fixture A/B 的 apply 各 1 次
+PASS [S1] view 同时见 lifetime-tool + A-tool + B-tool — lifetime-tool,A-tool,B-tool
+PASS [S1] epoch 初始化 prompt(context:A) 只在 epoch 层（agentKey 链上没有）
+PASS [S1] provider 调用记录：A/B 各 1 次且 epochKey 正确
+PASS [S1] 长期 Agent 对象字段未被替换（model 仍为 model-X；Session/收件箱未在此验证）
+PASS [S1] 切 off 后 B-tool 不在 view、A-tool 在
+PASS [S1] off 后 context:B 不在 view、context:A 来自新 epoch
+PASS [S1] 旧 epoch1 已 dispose（真实 cordis scope）
+PASS [S1] off epoch 只调 A 的 provider（不调 B）
+PASS [S1] provider 注册 epoch 层 prompt 后旧 epoch dispose 不残留（按 e1 读不到 context:A）
+PASS [S2] 关→开后 B provider 重新初始化（epoch3 调 A/B 各 1 次）
+PASS [S2] 关→开后 view 里 context:A/B 的 epochKey 是新 epoch3（无旧残留）
+PASS [S2] 旧 epoch e1/e2 各 dispose 一次
+PASS [S2] 每次 epoch 的 provider 调用次数：e1=A,B; e2=A; e3=A,B
+PASS [S2] 新 epoch 重新初始化后同名 prompt 只出现一次（Map 唯一条目）
+PASS [S3] off composition 只调当前 generation 的 provider（A，不调 B）
+PASS [S3] 候选构建期间实际发出 probe/ping（build 内分发计数增加） — dispatches=7
+PASS [S3] 按 epoch scope 分发：generation 标签监听者收到（事件真送达），长期(agent key)监听者不被误触发 — A=7 lifetimeHits=0
+PASS [S3] provider 登记在长期 agent.ctx 时 build 报告失败（reject） — provider registered outside any generation (e.g. long-term agent.ctx): BAD
+PASS [S3] 错误 provider 未污染 applied（仍为上一个已提交 epoch）
+PASS [S3] provider owner 正确但写进长期 agent scope → build 拒绝 — provider wrote into long-term agent scope: leak:prompt
+PASS [S3] （对照）该写入确实留在长期层 → 证明抓到的是实际写入，不只是 owner 检查
+PASS [S3] 拒绝后 applied 仍为 base
+PASS [S4] 构建 v1 期间保存 v2 → 先提交 v1（applied.version === 1，不是 2）
+PASS [S4] 提交后仍需重建（applied.version !== effectiveVersion）
+PASS [S4] 下一轮再提交 v2
+PASS [S4] 候选构建失败 → 抛错
+PASS [S4] 失败后 applied 仍是旧 epoch e3
+PASS [S4] 失败候选的 provider 已执行、其 epoch scope 已 dispose（按该 key 读不到 context:）
+PASS [S4] 候选取消只 abort signal 即生效（不手动解除 hang） — candidate aborted
+PASS [S4] 回合控制器未被取消
+PASS [S4] 回合取消信号已接入被测候选（epoch.turnSignal === turnCtl.signal）且候选已释放
+PASS [S4] 取消后 applied 仍为 e3（未撤销已提交 epoch）
+PASS [S4] signal 已传给 provider（取消候选的 provider 调用带 aborted signal）
+PASS [S4] 迟到的 continuation 不能提交（applied 仍 e3，无新 epoch 提交）
+PASS [S4] 构建中 Agent 销毁 → 候选被取消/释放，无未处理拒绝
+PASS [S4] 销毁后 applied 未更新为候选
+PASS [S5] 两 Agent 共享同一 generation（harness holders=2）
+PASS [S5] 释放一个 Agent 不销毁共享 generation（harness holders=1）
+PASS [S5] 共享 generation 的 fixture 清理未发生（A 的 generation 层还在）
+PASS [S5] 异步读取跨提交点：旧 epoch 在租约未释放前不被销毁
+PASS [S5] 租约释放后旧 epoch 才销毁
+PASS [S5] 定义注销但仍有读取租约 → generation 不清理（retired 未置位） — holders=2
+PASS [S5] 释放读租约后仍有绑定 epoch → generation 暂留
+PASS [S5] 最后一个持有者释放后才清理（unregister 完成）
+PASS [S5] 负对照：未释放读取租约时旧 epoch 仍存活（若忽略租约就 dispose 会在此抓到）
+PASS [S5] 负对照释放后旧 epoch 被清理
+PASS [S6] 清理失败只报告错误，不回滚已提交指针（applied = 新 epoch）
+PASS [S6] 有限重试（1 次失败后成功 dispose）
+PASS [S6] 重试成功后资源释放记录在 cleanedEpochs
+PASS [S6] 清理持续失败：进入 failedCleanups 并有明确错误（不静默）
+PASS [S7] 有未释放读取租约时销毁不完成（仍在等待）
+PASS [S7] 等待期间旧 epoch 的贡献仍可读（lease.view 里 context:A 仍来自 e）
+PASS [S7] 等待期间 epoch 未 dispose
+PASS [S7] 销毁开始后新读取被拒（准入关闭）
+PASS [S7] 租约释放后销毁完成：epoch dispose + 长期 scope dispose
+PASS [S7] 销毁完成后旧 epoch 贡献不可见（按 e 读不到 context:A）
+PASS [S8] 清理 3 次全失败 → disposeEpoch 返回 false 且状态 failed
+PASS [S8] 失败后 generation 引用不交还（holders 不变） — holders=4 before=4
+PASS [S8] 重复失败调用仍不交还引用、不重复扣减
+PASS [S8] （对照）失败时 epoch 的 prompt 仍在（资源尚未释放）
+PASS [S8] 之后清理成功才交还一次引用（holders -1）
+PASS [S8] 已成功 epoch 再调用不重复减引用
+PASS [S8] 并发 disposeEpoch 共享同一任务：都返回成功、holders 只减一次
+PASS [S8] 并发清理后 epoch 注册已不存在（按 e2 读不到 context:A）
+PASS [S9] 真实 mount：两个绑定后 generation.users = 2 — users=2
+PASS [S9] 真实 acquireScope：users = 3 — users=3
+PASS [S9] 定义已注销但读租约仍在：generation 未清理（A/B cleanup 未发生）
+PASS [S9] 释放第一个绑定：users 3→2，仍不清理
+PASS [S9] 释放第二个绑定：users 2→1，仍不清理
+PASS [S9] 释放最后读租约：users 0 → 清理，A/B 各清理一次
+
+SUMMARY total=71 pass=71 fail=0 unhandledRejection=0 unexpectedCleanupFailures=0 injectedCleanupFailures=10 failedCleanups(injected/expected)=3 hostErrors=0

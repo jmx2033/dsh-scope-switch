@@ -1,0 +1,14 @@
+PASS original：scopeChainOf(数组) 长度为 1 且元素就是该数组引用（旧行为：数组被当成单个 key）
+PASS patched：scopeChainOf([epoch,agent]) = [epoch, gen, agent] 逐项对象身份
+PASS patched：scopeChainOf(单 key) 逐项对象身份 = [epoch, gen]
+PASS patched：重复 key 去重 → [epoch, gen]
+PASS patched：共享祖先去重 → [epoch, gen, otherEpoch]（gen 只出现一次）
+PASS patched：ScopedLayers.merge(view) 同时见 lt/gn/ep
+PASS patched：merge(epochKey) 只含 ng/ep（旧单 key 语义不变，看不到长期 lt）
+PASS patched：scopeTarget(view) 放行 epoch 标签
+PASS patched：scopeTarget(view) 放行 agent 标签（长期层）
+PASS patched：scopeTarget(view) 放行 generation 标签（祖先）
+PASS patched：scopeTarget(view) 拒绝无关标签
+PASS patched：scopeTarget(view) 放行无标签全局监听者
+SUMMARY pass=12 fail=0
+EXIT=0

@@ -1,0 +1,8 @@
+PASS asar 内 standard.patch.yml 字节数 = 7286 — len=7286
+PASS sha256 与 header integrity 一致 — e40bb192ed3b8353…
+PASS 解包目录已修复文件长度 = 7286 — len=7286
+PASS 解包目录文件 sha256 = asar 原件 sha256 — e40bb192ed3b8353…
+PASS 仓库证据副本 prototype/evidence-standard.patch.yml 与原件一致
+PASS app.asar 仍存在（未改名）
+PASS resources 下无 app.asar.bak*（未改名/未备份件） — []
+RESULT: PASS

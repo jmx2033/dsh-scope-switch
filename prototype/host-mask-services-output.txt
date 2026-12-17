@@ -1,0 +1,15 @@
+loaded systemPrompt fiber state= 2
+PASS SystemPrompt 服务装载
+loaded tools fiber state= 2
+PASS ToolsService 装载（依赖 systemPrompt）
+commands default export typeof: function CommandRuntime
+loaded commands fiber state= 2
+PASS commands 服务装载
+loaded skills fiber state= 2
+PASS SkillRegistry 装载
+PASS tools API（register/view/definitions/restrict） — register,view,definitions,restrict
+PASS systemPrompt API（section/context/variable/tools/suppressRuntimeContext/assemble/refreshContext） — section,context,variable,tools,suppressRuntimeContext,assemble,refreshContext
+PASS commands API（register/list/find/view） — register,list,find,view
+PASS skills API（registerProvider/register/list/get） — registerProvider,register,list,get
+SUMMARY pass=8 fail=0
+EXIT=0

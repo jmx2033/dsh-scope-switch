@@ -1,0 +1,4 @@
+# dsh-scope-switch — DSH bundle patch
+- insert:
+    - id: dsh-scope-switch
+      name: dsh-scope-switch

@@ -1,0 +1,11 @@
+{
+  "note": "上一轮已部署的旧补丁版（preset 行方案）哈希白名单：仅用于受控迁移，apply 会先备份当前文件到 host-patch/backups/ 再写新版；不跳过校验",
+  "files": {
+    "dsh-tools/lib/index.js": [
+      "9886986d853275fbf4a2f2a9df0aff0d486dc8b3635c285757401764564d9760"
+    ],
+    "dsh-agent-preset-registry/lib/index.js": [
+      "7a4e98e1fa77d12c2f555ee34a37b7f6be5776997edb54c92fb7a45524d72679"
+    ]
+  }
+}

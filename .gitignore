@@ -1,0 +1,16 @@
+# deps / huge local dirs
+node_modules/
+host-patch/node_modules/
+
+# host-patch snapshots derived from the locally installed DeepSeek Harness
+# (re-create locally with `node host-patch/stage.mjs` + `node host-patch/make-patches.mjs`)
+host-patch/original/
+host-patch/original-extra/
+host-patch/patched/
+host-patch/backup/
+host-patch/backups/
+
+# runtime / logs
+*.log
+.DS_Store
+Thumbs.db

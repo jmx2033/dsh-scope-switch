@@ -1,0 +1,6 @@
+PASS view(scope)：own = layers.peek(Array.isArray(scope) ? scope[0] : scope)
+PASS chainLayers 仍传整个 scope（支持数组 view）
+PASS view() 其余结构不变（inherited/visible/registrations 逻辑计数一致）
+PASS 字符数变大（补丁已应用） — patched=27591 original=27557
+SUMMARY pass=4 fail=0
+EXIT=0

@@ -1,0 +1,36 @@
+PASS filterPlugins：叶子 a 移除、组 g 保留但子行 b2 移除、a2 保留、无 id 行原样 — ["g","no-id","b"]
+PASS filterPlugins：组行 id 命中 → 整组（含子行）移除 — ["a","no-id","b"]
+PASS filterPlugins：无命中 → 行数/内容不变（引用同一叶行对象）
+PASS canonicalJson：键顺序稳定（b,a → a,b 相同文本）
+PASS canonicalJson：嵌套数组/对象稳定
+PASS 原型上有新方法（acquireEffectiveScope/resolveEffective/ensureVariant/commitApplied/emitApplied/recordSelection）
+PASS acquireEffectiveScope：未知预设 → RemoteError(agent-preset/not-found) — agent-preset/not-found
+PASS generationFor：长期（root）ctx 经 applied 映射找到 generation
+PASS composedPreset：经 generationFor 返回 base id
+PASS generationFor：applied 的 generation 已 retired → 回退 parent 链（无 → undefined）
+PASS recordSelection：首次 append（base id）
+PASS recordSelection：stateOf 已等于 base → 跳过（幂等）
+PASS 导出：filterPlugins/canonicalJson 存在且 default 是 AgentPresetRegistry
+PASS select 幂等分支返回 base id 字符串（=== "standard"） — "standard"
+PASS commitApplied：首次提交 users=1、applied 记录齐
+PASS commitApplied：同 generation 再次提交（同一 ctx）users 仍为 1
+PASS commitApplied：ctx cleanup 后 users 归零
+PASS commitApplied：首次 effect 抛错 → 无 applied、users 回滚 0、抛出
+PASS commitApplied：已有记录时 effect 抛错 → 旧 applied 保留（sigD）、users 仍为 1
+PASS commitApplied：回滚后 cleanup → users 归零
+PASS composedPreset：applied 存在时返回 requestedBaseId（standard），而非 generation.mount.presetId（impl-base）
+PASS composeFrom：父 applied → 子继承 requestedBaseId/signature 并共享 generation（users+1）
+PASS composeFrom：子 cleanup → users 归零
+PASS composeFrom：父 applied 指向缺失 generation → 抛 Parent preset revision is unavailable
+PASS commitApplied：agent scope 绑到 generation（scopeParentOf(scopeOf(ctx)) === g1.key），users=1
+PASS commitApplied：再次提交 rebind 到 g2（旧 g1 users=0）
+PASS commitApplied：agent ctx 销毁 → applied 删除、g2 users 归零
+PASS 首次 scoped commit effect 抛错 → applied 无、users=0、scope 未绑到 generation、agentBindings 无条目
+PASS Service.init 订阅 agent-preset/effective-saved → scheduleRefresh
+PASS refresh：pending 循环（并发事件不丢）
+PASS refresh：与 select 的 switches 排队 + 走 recompose（emit tools/change）
+PASS refresh：失败路径 emitApplied ok:false 带旧 applied
+PASS composeFrom：继承父 sessionCtx（sessionId 用子 key.id）
+PASS applied 记录含 sessionCtx
+SUMMARY pass=34 fail=0
+EXIT=0

@@ -1,0 +1,11 @@
+PASS applyChildComposition 增加 ctxInfo 形参
+PASS 路径 A：presets.mount(childCtx, composition.agentPreset, ctxInfo)
+PASS 两处 applyChildComposition 调用都传 { sessionId: childId, cwd: create.cwd }（create 可缺省）
+PASS 无遗留无上下文的 applyChildComposition(childCtx, create?.parent, inputs.composition);
+PASS 路径 B composeFrom 保持不变（1 处）
+PASS 其余结构不变：applyChildOverrides 调用数一致
+PASS 文件总字节数变大（补丁已应用） — patched=140202 original=140030
+PASS subagent 不再直接 append agent-preset/selected，改调 recordSelection helper
+SUMMARY pass=8 fail=0
+EXIT=0
+node --check (mjs copy) EXIT=0

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 会话：气泡 -->
+  <path d="M3.9 2.9h8.2a1.9 1.9 0 0 1 1.9 1.9v4.4a1.9 1.9 0 0 1-1.9 1.9H6.6L3.9 13.4V11.1h0a1.9 1.9 0 0 1-1.9-1.9V4.8a1.9 1.9 0 0 1 1.9-1.9z"/>
+  <!-- 插件开关：滑轨 + 滑块（开） -->
+  <rect x="4.7" y="5.9" width="6.6" height="3" rx="1.5"/>
+  <circle cx="9.9" cy="7.4" r="0.9" fill="currentColor" stroke="none"/>
+</svg>

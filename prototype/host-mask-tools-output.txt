@@ -1,0 +1,16 @@
+PASS 无 off：A/B 都可见 tool-a,tool-b — tool-a,tool-b
+PASS definitions(A) 返回 2 个定义
+PASS A off=@probe/plugin-a → A 只见 tool-b；B 仍两者 — A=tool-b B=tool-a,tool-b
+PASS A definitions 只剩 1 个
+PASS knownNames/restrictableNames 保持未过滤全集（含 tool-a）
+PASS off 撤销后 A 恢复 tool-a,tool-b
+PASS off 时 restrict({allow:[tool-b]}) 校验通过（用未过滤 restrictableNames）
+PASS 撤销 off 后 fixed allow 仍生效（A 仅 tool-b） — tool-b
+PASS off 时 owner 的 deny restriction 被跳过 → tool-b 仍可见 — tool-b
+PASS 未 off 时 deny restriction 生效 → tool-b 被隐藏
+PASS B 始终不受 A 的 restriction/off 影响（tool-a,tool-b） — tool-a,tool-b
+PASS R1: tools.definitions([agentA, {}]) 不重新暴露被关 tool-a — tool-b
+PASS R4: off 祖先 a → shadow 回落到全局 b 定义 — shadow B
+PASS R4: 不 off 时祖先 a 的 shadow 获胜 — shadow A
+SUMMARY pass=14 fail=0
+EXIT=0

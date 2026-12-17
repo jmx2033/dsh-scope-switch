@@ -1,0 +1,35 @@
+PASS [G1] 首次保存成功：version=1、磁盘 version=1、hwm=1
+PASS [G1] write 失败：saved=false、旧 config 逐字节不变、无 saved 事件
+PASS [G1] fsync 失败：saved=false、config 逐字节与保存前相同、无 saved
+PASS [G1] rename 失败（提交点前）：saved=false、config 逐字节相同、无 saved、无 tmp 残留
+PASS [G1] hwm 写失败：放弃保存、config 逐字节不变、无 saved、hwm 不变 — hwm=4 before=4
+PASS [G1] 成功保存：saved 事件在 rename 之后发（事件里 diskVersionAtEmit===新 version） — v=5 ev.disk=5
+PASS [G2] 非法 schema：saved=false、desired.version 保持 1、hwm 不变、无 saved 事件
+PASS [G3] 活锁（同 pid 存活）：等待窗口后报 busy、锁文件不删、未保存
+PASS [G3] 崩溃遗留锁（pid 不存在）：回收并保存成功
+PASS [G3] 顺序写者：锁内重读后 version 2、3 不重复
+PASS [G4] 首次失败 t=0；退避重试在 t=1,3,7,15,31（共 6 次）；推进到 100 无新增（paused） — [0,1,3,7,15,31]
+PASS [G4] （夹具）t=1 时存在 pending 旧退避定时器（t=3） — [{"at":3,"cancelled":false}]
+PASS [G4] 退避中保存新版本：t=1.5 立即构建；旧 t=3 定时器被作废；新退避从 +1s（t=2.5）起 — [0,1,1.5]
+PASS [G4] 新版本重试在 t=2.5（不是旧 t=3）；推到 t=3 不再因旧定时器新增 — [0,1,1.5,2.5]
+PASS [G4] 暂停后保存：立即以新版本重试（t=200），成功解除 degraded 且只释放一次输入 — [3]
+PASS [G4] 旧版本 v2 结果晚到：丢弃（不改状态、不释放输入）
+PASS [G4] 解除后再次成功不重复释放（released 数组仍只 1 项）
+PASS [G5] 回滚触发新保存写失败：saved=false、desired 不变、无 saved 事件
+PASS [G5] 回滚写成功但 apply 失败：saved 事件已发、desired=新版本 3（未自动回写）、结果 applied=false
+PASS [G5] 保存成功但 apply 失败：apply(v4) 返回 false、desired 保留 v4、degraded=true、不自动回写旧 config
+PASS [G5] 回滚成功：以新版本保存（version 5），发 saved
+PASS [G6] 恢复矩阵 4×4 16 格逐格符合预期（desiredUsable / rollbackAvailable） — cells=16 ok=16
+PASS [G6] hwm good → nextVersion=hwm+1=6 — {"desired":"good","lastGood":"good","hwm":"good","desiredUsable":true,"rollbackAvailable":true,"nextVersion":6}
+PASS [G6] hwm missing → nextVersion=max(2,3)+1=4
+PASS [G6] hwm corrupt → nextVersion=max(2,3)+1=4
+PASS [G7] A 成功、B 未决 → lastGood 仍 v1
+PASS [G7] B 失败 → lastGood 仍 v1
+PASS [G7] B 重试成功（A、B 全 ok）→ lastGood 更新 v2 一次
+PASS [G7] 解除时 A/B 各只释放一次输入
+PASS [G7] 零目标保存 v3：lastGood 不更新（仍 v2）
+PASS [G7] 首个目标 C 成功加入 T(v3) → lastGood 更新 v3
+PASS [G7] 旧版本 v2 结果晚到：丢弃、不覆盖 v3、不释放输入
+
+SUMMARY total=32 pass=32 fail=0 unhandledRejection=0
+EXIT=0

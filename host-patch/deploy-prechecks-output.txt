@@ -1,0 +1,22 @@
+# 部署前修复验证记录（apply.mjs stale 阻断 / deploy / rollback）
+
+## 语法
+- `node --check host-patch/apply.mjs` → 0
+- `node --check host-patch/deploy.mjs` → 0
+- `node --check host-patch/rollback.mjs` → 0
+
+## apply dry-run（无 stale）
+`node host-patch/apply.mjs` → 末行 `dry-run: no changes.`（5 patched 文件 origMatch=true / alreadyPatched=false）
+
+## deploy / rollback dry-run
+- `node host-patch/deploy.mjs` → `link exists=false linkTargetOk=false conflict=false backupExists=false backupOk=true`；`app.asar exists=true bak exists=false`；`dry-run: no changes.`；EXIT=0
+- `node host-patch/rollback.mjs` → 打印计划，EXIT=0（未改文件）
+
+## stale 阻断模拟（临时目录，篡改 dsh-tools 当前文件后 `--apply`）
+- 复制 `host-patch/{manifest.json,apply.mjs,original,patched}` 到临时目录；manifest.appDsh 指向临时 `app\`（内含 5 个 original 文件，其中 dsh-tools 被改成 `tampered`）。
+- 运行 `node host-patch/apply.mjs --apply`：
+  - `apply:write dsh-subagent/lib/index.js origMatch=true alreadyPatched=false patchedBytes=140242`
+  - `apply:write dsh-api-session-controller/lib/index.js origMatch=true alreadyPatched=false patchedBytes=163947`
+  - `REFUSED: 1 file(s) stale/mismatched — nothing written.`
+  - **EXIT=2**
+  - 断言：tampered 文件内容仍为 `tampered`（True）；其余文件未被写入（两阶段校验整体拒绝）。

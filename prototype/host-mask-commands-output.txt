@@ -1,0 +1,13 @@
+commands loaded? function
+entries: [{"id":"ea","name":"@probe/plugin-a","disabled":false,"fiber":"yes"},{"id":"eb","name":"@probe/plugin-b","disabled":false,"fiber":"yes"}]
+PASS 两个 @probe 包 entry 成功加载（有 fiber） — [{"id":"ea","name":"@probe/plugin-a","disabled":false,"fiber":"yes"},{"id":"eb","name":"@probe/plugin-b","disabled":false,"fiber":"yes"}]
+entry ea fiber state 2 err 
+entry eb fiber state 2 err 
+layers.global.commands.size= undefined view size= 2
+direct merge= 2
+PASS 无 off 时 A/B 都能看到 probe-a 与 probe-b — probe-a,probe-b
+PASS A off=@probe/plugin-a → A 仅 probe-b、B 仍 probe-a+probe-b — A=[probe-b] B=[probe-a,probe-b]
+PASS find(agentA, "probe-a") 不可见；agentB 可见
+PASS off 撤销后 A 恢复可见 probe-a
+SUMMARY pass=5 fail=0
+EXIT=0

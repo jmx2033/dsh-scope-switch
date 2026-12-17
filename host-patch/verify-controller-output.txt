@@ -1,0 +1,18 @@
+PASS composeAgent 增加 ctxInfo 形参
+PASS setup(agentCtx, agent) 调用 mount 第三参 sessionContextFor(agent, ctxInfo)
+PASS 存在 sessionContextFor 方法（sessionId / cwd / workspaceId）
+PASS createSession 调用传 { cwd: request.cwd }
+PASS resumeObserved 调用传 { sessionId, cwd: observation.header.cwd }
+PASS claim 内 const composition 调用带 { sessionId, cwd: request.cwd }（2 处）
+PASS claim 内 createAgent 内联调用带 { sessionId, cwd: request.cwd }
+PASS 无遗留无上下文的 composeAgent(request.agentPreset) 调用
+PASS select 调用传 this.sessionContextFor(live)
+PASS reuseSetup：append 改为 recordSelection（原 append 行不存在）
+PASS scopeFor 改 acquireEffectiveScope 且保留 acquireScope 回退
+PASS scopeFor 调用传 { sessionId, cwd }
+PASS fork 路径 composeAgent 传 { sessionId: childId, cwd: source.header.cwd, workspaceId: workspace.id }
+PASS 全部 composeAgent 调用与原件数量一致，且没有无 ctxInfo 的调用
+PASS scopeFor：acquireEffectiveScope 结果映射 key = viewScopeKey（供 skills.list 的 lease.key 使用）
+SUMMARY pass=15 fail=0
+EXIT=0
+node --check (mjs copy) EXIT=0

@@ -1,0 +1,52 @@
+setup: loader + registry constructed
+PASS [P1] 固定 fixture：standard 已注册 + generation 存在 + fixture A/B 已 apply — {"def":true,"gen":true,"applied":true}
+PASS [P1] 旧 API：composedPreset(agentScope.ctx) === undefined（长期 key 无 generation parent，需新映射） — undefined
+PASS [P1] 旧 API：composedPreset(epochScope.ctx) === "standard"（旧路径只在 epoch/generation 层可用） — standard
+PASS [P2] 包装前：list() 含内部 gate id（泄漏）
+PASS [P2] 包装前：compositionInventory() 含内部 gate id（泄漏）
+PASS [P2] 包装前：resolve(gate) 成功（泄漏）
+PASS [P2] 包装前：acquireScope(gate) 成功（泄漏）
+PASS [P2] 包装后：list() 不含 gate
+PASS [P2] 包装后：compositionInventory() 不含 gate
+PASS [P2] 包装后：resolve(gate) → agent-preset/not-found
+PASS [P2] 包装后：acquireScope(gate) 拒绝
+PASS [P2] 包装后：mount(gate) 拒绝且未产生 bind（users 不变） — users=1 base=1
+PASS [P2] 包装后：select(gate) 拒绝且未触碰 agent（append 未被调用）
+PASS [P3] requestedPresetOf(agent.ctx) === "standard"（base，不含变体）
+PASS [P3] effectivePresetOf 返回句柄：epochScopeKey=eA / generationKey=genStd
+PASS [P3] 第二次提交后：旧 handle 仍指旧 epoch eA（捕获不变），新 handle 指 eB
+PASS [P3] 提交/失败前后 requestedPresetOf 始终 base "standard"
+PASS [P3] 提交失败不改 applied/映射（handle 与 applied 保持提交前）
+PASS [P3] epochGenerationFor(agent.ctx) 直达映射 → genStd
+PASS [P3] epochGenerationFor(任意深度子 scope) 沿 scopeParentOf 找到 generation — true
+PASS [P4] workspace 覆盖（cwd 精确匹配 w1）：off = row-b + row.baseOff — ["row-b","row.baseOff"]
+PASS [P4] session 覆盖 workspace（s1.on 消掉 row-b）：off 只剩 row.baseOff — ["row.baseOff"]
+PASS [P4] baseDisabled 强制：s2.on 不能打开 row.baseOff
+PASS [P4] 缺 session/cwd/workspace：只 baseDisabled，且静默无 warning
+PASS [P4] 未知 sessionId：按无覆盖并记 warning
+PASS [P4] 未知 workspaceId：按无覆盖并记 warning
+PASS [P4] 取 lease 后真实 users 增加 1 — users=2 u0=1
+PASS [P4] 原子版本固定：旧 lease 仍 v1（版本/签名不变），新 lease 为 v2 且签名不同
+PASS [P4] 两个 lease 同时持有时 users 再 +1
+PASS [P4] 释放一个 lease 后 users -1
+PASS [P4] 全部释放后 users 回到基线
+PASS [P4] coldbase：取 lease 后真实 users = 1
+PASS [P4] unregister 后（retired）但 lease 仍在：users=1 且 cleanup 计数未变（未清理） — cleanups=0 before=0
+PASS [P4] unregister 后新 acquireEffectiveScope 被拒（not-found）
+PASS [P4] 释放最后 lease：users→0 且 fixture cleanup 发生一次
+PASS [P5] 保存失败：不产生 effective-saved（事件数不变）
+PASS [P5] 保存成功发 effective-saved（带 target / configVersion / requestedSignature）
+PASS [P5] 前端规则：saved 后只标 pending，活跃视图仍旧 sig0
+PASS [P5] 提交成功：applied(ok:true, appliedVersion=2, appliedSignature=sig1) 在指针提交后发
+PASS [P5] 前端规则：applied ok 后活跃视图更新为 sig1、pending 清空
+PASS [P5] 构建/提交失败：applied(ok:false) 携带旧 applied 版本/签名 + 请求签名 + reason
+PASS [P5] 前端规则：失败保留旧活跃 sig1 并显示错误
+PASS [P5] 提交后清理失败：applied(ok:true) 已发 + 另发 cleanup-failed；不误报 ok:false
+PASS [P5] 前端规则：cleanup-failed 只记错误，活跃视图保持新值 sig3
+RECORD [P6] real gen.users: standard=1 / appliedPlugins=["A","B","A","A"] / cleanups=["A"]
+RECORD [P6] wrapped functions (prototype instance-level): registry.list, compositionInventory, resolve, acquireScope, mount, select; new helpers: requestedPresetOf, effectivePresetOf, epochGenerationFor, acquireEffectiveScope
+PASS [P6] 记录项：genStd.users 为数字（真实读取）
+PASS [P6] 记录项：包装函数清单已打印（见 RECORD 行）
+
+SUMMARY total=46 pass=46 fail=0 unhandledRejection=0
+EXIT=0

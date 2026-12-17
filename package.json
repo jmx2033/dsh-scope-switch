@@ -1,0 +1,19 @@
+{
+  "name": "dsh-scope-switch",
+  "version": "0.1.0",
+  "description": "按工作区 / 会话单独开关 DSH 插件行（作用域开关）",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "README.md"],
+  "engines": { "node": ">=20" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "inject": ["@deepseek-ai/dsh-client-ui-context-menu"], "platform": "web" }
+  },
+  "license": "MIT"
+}

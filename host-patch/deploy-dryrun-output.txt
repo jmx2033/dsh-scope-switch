@@ -1,0 +1,10 @@
+mode=dry-run
+profile: C:\Users\MQ223\.dsh\profiles\desktop\package.json
+  @local/dsh-scope-switch dependency added=true bundle added=true link exists=false
+  node_modules link: C:\Users\MQ223\.dsh\profiles\desktop\node_modules\@local\dsh-scope-switch -> D:\dsh-plugins\dsh-scope-switch
+app.asar exists=true bak exists=false (D:\DeepSeek Harness\resources\app.asar.bak-scope-20261217)
+  apply: node host-patch/apply.mjs --apply
+dry-run: no changes.
+mode=dry-run
+profile backup exists=false ; link exists=false ; bak exists=false ; asar exists=true
+rollback plan: restore profile pkg <- backup; remove link; node host-patch/apply.mjs --restore --apply; rename bak -> app.asar
