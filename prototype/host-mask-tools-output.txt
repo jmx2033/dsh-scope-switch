@@ -12,5 +12,7 @@ PASS B 始终不受 A 的 restriction/off 影响（tool-a,tool-b） — tool-a,t
 PASS R1: tools.definitions([agentA, {}]) 不重新暴露被关 tool-a — tool-b
 PASS R4: off 祖先 a → shadow 回落到全局 b 定义 — shadow B
 PASS R4: 不 off 时祖先 a 的 shadow 获胜 — shadow A
-SUMMARY pass=14 fail=0
+PASS toolOrder: 含被关 tool-a 不报 unknown、输出只含 tool-b — ["tool-b"]
+PASS toolOrder: 真正未知名仍报错 — toolOrder lists unregistered tool "no-such-tool"; known tools: tool-a, tool-b
+SUMMARY pass=16 fail=0
 EXIT=0

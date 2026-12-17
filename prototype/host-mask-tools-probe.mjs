@@ -105,6 +105,36 @@ check('R4: off 祖先 a → shadow 回落到全局 b 定义', tools.view(agentR4
 offMap.set('sess-r4', [])
 check('R4: 不 off 时祖先 a 的 shadow 获胜', tools.view(agentR4).visible.get('shadow')?.description === 'shadow A', String(tools.view(agentR4).visible.get('shadow')?.description))
 
+// toolOrder 回归：knownNames 未过滤（被关工具名可列入固定 toolOrder 不报 unknown；真正未知名仍失败）
+{
+  const spMod = await import(MOD + '@deepseek-ai/dsh-system-prompt/lib/index.js')
+  const REST = spMod.TOOL_ORDER_REST
+  const mkRoot = async (toolOrder) => {
+    const r = new Context()
+    await r.plugin(MockSwitch)
+    await r.plugin(spMod.SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: true, personaPrefix: '', personaSuffix: '', toolOrder })
+    await r.plugin(toolsPatched.ToolsService, {})
+    r.get('tools').setExecutor({
+      describe: (defs) => ({ schemas: (defs ?? []).map((d) => ({ name: d.name, description: d.description ?? 'd', parameters: d.parameters ?? { type: 'object', properties: {} } })) }),
+      execute: async () => ({}),
+    })
+    await r.plugin(Loader, { baseUrl: pathToFileURL(tmp + path.sep).href })
+    const ld = r.get('loader')
+    await ld.create({ id: 'to-a', name: '@probe/plugin-a' })
+    await ld.create({ id: 'to-b', name: '@probe/plugin-b' })
+    await new Promise((res) => setTimeout(res, 80))
+    return r
+  }
+  offMap.set('sess-to', ['@probe/plugin-a'])
+  const r2 = await mkRoot(['tool-a', 'tool-b', REST])
+  const asm2 = await r2.get('systemPrompt').assemble({ scope: { session: { id: 'sess-to' } } })
+  check('toolOrder: 含被关 tool-a 不报 unknown、输出只含 tool-b', (asm2.tools ?? []).map((t) => t.name).join(',') === 'tool-b', JSON.stringify((asm2.tools ?? []).map((t) => t.name)))
+  let err3 = null
+  try { const r3 = await mkRoot(['no-such-tool', REST]); await r3.get('systemPrompt').assemble({ scope: { session: { id: 'sess-to' } } }) } catch (e) { err3 = e }
+  check('toolOrder: 真正未知名仍报错', err3 !== null, err3 && String(err3.message).slice(0, 80))
+  offMap.set('sess-to', [])
+}
+
 try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {}
 console.log(`SUMMARY pass=${pass} fail=${fail}`)
 process.exitCode = fail ? 1 : 0
