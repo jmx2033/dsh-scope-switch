@@ -173,6 +173,14 @@ test('复审：SSE 无 fence 时严格同源，拒绝 evil 后缀 Origin', async
     const res = mkRes(); await h(req, res); req.emit('close'); return res
   }
   assert.equal((await call('http://localhost:1234')).statusCode, 200)
+  // 跨 scheme 同 Host：HTTP 请求带 HTTPS Origin → 403；x-forwarded-proto:https（代理）→ 200
+  assert.equal((await call('https://localhost:1234')).statusCode, 403)
+  const callHttps = async (origin) => {
+    const req = new EventEmitter(); req.method = 'GET'; req.url = '/plugins/dsh-scope-switch/events'
+    req.headers = { host: 'localhost:1234', origin, accept: 'text/event-stream', 'x-forwarded-proto': 'https' }
+    const res = mkRes(); await h(req, res); req.emit('close'); return res
+  }
+  assert.equal((await callHttps('https://localhost:1234')).statusCode, 200)
   assert.equal((await call('http://evil-localhost:1234')).statusCode, 403)
   assert.equal((await call('http://evil.com/?x=localhost:1234')).statusCode, 403)
 })
@@ -201,3 +209,4 @@ test('复审：rollback provisional-changed 事件类型与 SSE 广播', async (
     assert.ok(names.includes('host-plugins/provisional-changed'), 'rollback 应发 host-plugins/provisional-changed（不是 agent-preset/effective-saved）')
   } finally { if (orig === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = orig }
 })
+
