@@ -196,6 +196,33 @@ check('scopeProvisionalPatches：selected 已含 → 不重复追加', JSON.stri
   const cSu = hostScopeBundleCandidate('dsh', brokenCtx, '@probe/ok2')
   check('selected-unknown：profile manifest 不可读 → reasons 含 selected-unknown', cSu.reasons.includes('selected-unknown'), JSON.stringify(cSu.reasons))
 }
+
+// ===== A 阶段复审 5 必改回归 =====
+{
+  const { hostScopeBundleCandidate, hostScopeBuildLedger } = ab
+  const baseCfg = { version: 1, workspaces: {}, sessions: { s1: { off: [], on: [] } }, hostPlugins: { workspaces: {}, sessions: { s1: { off: [], on: [] } } } }
+  write(path.join(home, 'plugin-scope', 'config.json'), JSON.stringify(baseCfg))
+  write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/review'] }))
+  // 1) insert 为 !!js → js-expression fail-closed
+  makeBundle('@probe/review', 'dsh-review', '- insert: !!js "[]"\n', { scopeSafe: true })
+  const cJs = hostScopeBundleCandidate('dsh', ctx, '@probe/review', hostScopeBuildLedger('dsh', ctx))
+  check('复审1：insert 为 !!js → eligible=false + js-expression', cJs.eligible === false && cJs.reasons.includes('js-expression'), JSON.stringify(cJs.reasons))
+  // 2) group 带 name（非 string 也算）→ bad-group
+  makeBundle('@probe/review', 'dsh-review', '- insert:\n    - id: g\n      group: true\n      name: 42\n      config:\n        - id: c\n          name: dsh-review\n', { scopeSafe: true })
+  const cGn = hostScopeBundleCandidate('dsh', ctx, '@probe/review', hostScopeBuildLedger('dsh', ctx))
+  check('复审2：group 带 name(42) → bad-group', cGn.eligible === false && cGn.reasons.includes('bad-group'), JSON.stringify(cGn.reasons))
+  // 3) selected bundle 解析失败 → ledger.opaque → 候选 prior-opaque
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'desktop', dsh: { profile: { bundles: ['@probe/missing'] } } }))
+  const ledSel = hostScopeBuildLedger('dsh', ctx)
+  check('复审3：selected bundle 解析失败 → ledger.opaque=true', ledSel.opaque === true, JSON.stringify({ opaque: ledSel.opaque, selectedUnknown: ledSel.selectedUnknown }))
+  const cSel = hostScopeBundleCandidate('dsh', ctx, '@probe/review', ledSel)
+  check('复审3：候选 prior-opaque fail-closed', cSel.eligible === false && cSel.reasons.includes('prior-opaque'), JSON.stringify(cSel.reasons))
+  // 4) ownerKeys 输出直接唯一化（无 Set 包装）
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'desktop', dsh: { profile: { bundles: [] } } }))
+  makeBundle('@probe/review', 'dsh-review', '- insert:\n    - id: a\n      name: dsh-review\n    - id: b\n      name: dsh-review\n', { scopeSafe: true })
+  const cUni = hostScopeBundleCandidate('dsh', ctx, '@probe/review', hostScopeBuildLedger('dsh', ctx))
+  check('复审4：ownerKeys 直接输出唯一（无重复 dsh-review）', JSON.stringify(cUni.ownerKeys) === JSON.stringify(['dsh-review']), JSON.stringify(cUni.ownerKeys))
+}
 fs.rmSync(T, { recursive: true, force: true })
 console.log(`SUMMARY pass=${pass} fail=${fail}`)
 process.exitCode = fail ? 1 : 0

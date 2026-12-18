@@ -88,7 +88,7 @@ function hostScopeBuildLedger(binName, context) {
     const dir = realpathSync(resolveBundleDir(binName, key, context.installAnchor, context.dir));
     const m = readProfileManifest(binName, dir);
     for (const file of bundlePatchPaths(dir, m.dsh?.bundle)) add(hostScopeReadPatchRows(file));
-  } catch (e) { /* skip unreadable selected bundle */ }
+  } catch (e) { ledger.opaque = true; } // selected bundle 无法完整解析 → fail-closed（不能静默跳过导致候选错误放行）
   add(hostScopeReadPatchRows(context.patchPath));
   add(hostScopeReadPatchRows(join(context.home, "cordis.patch.yml")));
   for (const ov of context.overlays ?? []) if (Array.isArray(ov)) add(ov);
@@ -123,7 +123,7 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
       seen.add(fullId);
       if (Object.keys(row).some((k) => !["id", "name", "group", "config"].includes(k))) { reasons.push("disallowed-field"); continue; }
       if (row.group === true) {
-        if (!Array.isArray(row.config) || row.config.length === 0 || typeof row.name === "string") { reasons.push("bad-group"); continue; }
+        if (!Array.isArray(row.config) || row.config.length === 0 || row.name !== void 0) { reasons.push("bad-group"); continue; }
         entryIds.push(fullId); localGroups.add(fullId);
         checkRows(row.config, fullId);
       } else {
@@ -148,7 +148,7 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
     const raw = hostScopeReadPatchRows(file);
     if (raw === null) { reasons.push("bad-patch"); continue; }
     for (const patch of raw) {
-      if (!isRow(patch) || isJsExpr(patch.id) || isJsExpr(patch.name)) { reasons.push("js-expression"); continue; }
+      if (!isRow(patch) || isJsExpr(patch.id) || isJsExpr(patch.name) || isJsExpr(patch.insert)) { reasons.push("js-expression"); continue; }
       if (Object.keys(patch).some((k) => !["id", "insert"].includes(k))) { reasons.push("overrides-not-allowed"); continue; }
       if (Array.isArray(patch.insert)) {
         if (patch.id === void 0 || patch.id === "") checkRows(patch.insert, void 0); // 宿主语义：根插入
@@ -156,7 +156,7 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
           if (!localGroups.has(patch.id)) { reasons.push("foreign-group"); continue; }
           checkRows(patch.insert, patch.id);
         } else { reasons.push("bad-patch"); continue; } // 非字符串目标 → fail-closed
-      } else if (patch.id !== void 0) { reasons.push("overrides-not-allowed"); continue; }
+      } else { reasons.push("bad-patch"); continue; } // insert 必须是数组（含缺失/非数组）
     }
   }
   if (manifest.dsh?.scopeSafe !== true) reasons.push("no-author-decl");
@@ -168,7 +168,7 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
   if (!ack) reasons.push("no-user-ack");
   return {
     eligible: reasons.length === 0, reasons, bundleKey, packageName: pkgName,
-    dir, patchPaths, entryIds, ownerKeys, ownersByEntryId,
+    dir, patchPaths, entryIds, ownerKeys: [...new Set(ownerKeys)], ownersByEntryId,
   };
 }
 function hostScopeProvisionalPatches(binName, context) {
