@@ -1,165 +1,163 @@
-# 反向启用：全局未启用的 host bundle 按工作区/会话启用 — 设计 v3（按复审 ee40c011 修订；待审）
+# 反向启用：全局未启用的 host bundle 按工作区/会话启用 — 设计 v4（按复审 9cb30956 修订；待审；**尚未实施**）
 
-> v3 修订（按 ee40c011）：① **身份映射**（bundleKey / packageName / ownerKey / entryId，alias `@local/dsh-scope-switch` ↔ `dsh-scope-switch`）；② 安全门细化（**用户允许名单与作者声明同时要求（AND）**；逐 bundle 顺序归属证明 insert/group/跨 id；解析后名必须解析到 bundle 包内）；③ removeBundle 在 HMR 同事务内强制卸载、失败中止、无 HMR 保留 stop-profile/重启语义、`removing` 集合与并发；④ HMR 结果取 `restartReason ?? pending[0]?.reason`，响应/事件统一 `restartReason` + `version`/`seq`；⑤ selected 失败 fail-closed 只对可归属 owner（unmapped 明确无法掩码）；⑥ 行源并集（selected 缺失也保留）；⑦ stale 配置名策略；⑧ `dropBundleEverywhere` 写 `target.section='hostPlugins'`。
-> 目标不变（用户 2026-12-18）：已安装但全局未启用的 bundle，可在某工作区/会话 `覆盖·开` 让它的**模型可见四类**（工具/命令/提示与上下文注入/技能）生效；其它范围默认屏蔽；不改 `dsh.profile.bundles`（设置页仍显示未启用）。
-> 已证事实：`dsh-app-boot readProfilePatches` 被 boot（`dsh/lib/profile-boot-*.js:313`）与 `dsh-hmr.reconcileProfile`（`runExclusive` 锁内）共用；`hmr.runExclusive`/`reconcileProfile` 公开；`pluginManager.configure = hmr ? hmr.runExclusive(op) : op()`；`reconcileProfile` 返回 `{warnings, pending[], restartReason?}`（`restartReason` 与 `pending[0].reason` 都表示需重启）；`bundleRows(bundleKey)` compose bundle patches；`pluginPackages.metaOf` 只显示元数据；现有四探针（premise 8/8、commands 5/5、tools 16/16、prompt 13/13、skill 8/8）与单测 33/33 是**现状基线**。
+> **状态**：仅设计文档。`make-patches.mjs`/`stage.mjs`/`manifest.json` 目前只有 Patch 1–10 / 9 文件；本设计通过后才按 §10 的 A→B→C1→C2→E 实施。
+> v4 修订（按 9cb30956）：
+> 1. **身份**：`scopeOwners` 为纯身份映射（不走安全门）；**fail 不 fallback 到 alias 裸名**（先用已读 manifest.name，否则 unmapped）；`entryIds` 必须是 **Loader 完整 id**（嵌套 group 按 `EntryTree.sep` 拼 `group:child`，要求每行显式 `id`）；app-boot 不再有 `scopeCandidatesFor`（行源由 plugin-manager 提供）；缓存键含 manifest/patch/allowlist/profile/config 输入并在操作后失效。
+> 2. **安全门可执行契约**：按**锚定前 raw 方言**校验（`loadOverlayPatches` 会把相对/绝对 name 锚成 file URL）；全层 **ownership ledger**（selected 层→profile/home/overlays→候选 provisional 逐个）；只允许字面 `{id?, insert}`；行白名单 `{id,name,group,config}` 显式 `id`；拒 `!!js`/缺 id/重复/foreign-id/foreign-group/`disabled` 等额外字段；patch 路径 realpath 在 bundle dir 内；裸名===packageName 且解析文件在包目录内；deny 含 PROTECTED、自身、plugin-manager ownerEntryId/management-required。
+> 3. **removeBundle**：`removing` 覆盖整个 `change()`（含 pnpm remove）；HMR 下在既有 `configure` exclusive 内：`dropBundleEverywhere`（失败→抛，中止）→ `this.reload()`（已在 exclusive，内部 `hmr.reconcileProfile` 不嵌套）→ 再原检查；**无 HMR 时拒绝**（不 drop、不改配置，提示清 on/重启后移除）；`bundle-in-use` 用完整 entryId 比较；成功后复查配置+清缓存。
+> 4. **HMR/并发**：`seq` 在 store.update 锁内分配（与 version 单调），`effective-saved` 与 `provisional-changed` 都带 `{version, seq}`；host 保存走插件级 `hostSaveQueue` 串行（写→reconcile→emit 完成前下一 host 保存不开始）；rows 保存只走 store 锁；`/state` 增 `host.provisional.{version, seq}`；无变化不发 provisional-changed；no-hmr / `restartReason` / `pending[0].reason` / 抛错语义固定。
+> 5. **fail-closed**：boot 时 selected 不可读 → **不追加 provisional**（不加载）+ warn；运行时 selected 从未读成功 → 可归属 owner 全掩码 + `selected-unknown`（unmapped 不可掩码，单列）；config 坏 → desired∅ + baseOff=loadedOwners。
+> 6. **stale/校验顺序**：校验放进 `store.update` mutator（锁内，与旧层比较）；400/409/droppedStale/客户端重拉；行源并集；客户端处理全部响应。
+> 7. 验证：补 alias 映射失败、selected 不走安全门、`group:child`、缺 id/`!!js`/跨文件 foreign、缓存失效、selected/config fail-closed、remove 无 HMR 拒绝、removing 覆盖 pnpm、禁嵌套 exclusive、事件交错/version+seq、客户端；D 改为必做（C 拆 C1 mock / C2 真实 Loader+HMR）。
+> 目标不变：已安装但全局未启用的 bundle 可由某工作区/会话 `覆盖·开` 使**模型可见四类**生效，其它范围默认屏蔽；不改 `dsh.profile.bundles`；非模型副作用（HTTP/MCP/事件/UI）仍全局生效（允许名单=用户确认）。
+> 已证事实：`readProfilePatches` 被 boot（`profile-boot-*.js:313`）与 `dsh-hmr.reconcileProfile` 共用；`configure = hmr ? hmr.runExclusive(op) : op`；`reconcileProfile` 返回 `{warnings, pending[], restartReason?}`；`pluginManager.reload()` 在 exclusive 内直接 `hmr.reconcileProfile(requiredIds)`；`removeBundle` = `change(async result => { if (!await configure(op)) return; await runPnpm(remove); result.packageResult=…; this.configure(() => publishAndReload()) })`，`change` 用 `withFileLock(profile/package.json)` 包住；`bundleRows(name)` 调 `composeEntries([...bundlePatchPaths...loadOverlayPatches])`；`applyPatches` 规则：`{id?, insert}`（id 指 group 追加）/其它 `{id, name?, …}` 覆盖 target key；`entryListSchema = yaml.JSON_SCHEMA.extend(JsExpr)`（`!!js` 可出现在任意字段）。
 
-## 1. 身份映射（canonical identity）—— v3 新
+## 1. 身份映射（canonical identity；`scopeOwners` 只做身份）
 
-同一 bundle 有四个名字空间，必须显式映射，不能再按裸名字比较：
-
-| 名称 | 例（本插件） | 用途 |
+| 名 | 例 | 用途 |
 |---|---|---|
-| `bundleKey` | `@local/dsh-scope-switch` | `dsh.profile.bundles` / profile `dependencies` 键 / `listBundles().name` / **UI row.id / 配置 `off`,`on` 令牌** |
-| `packageName` | `dsh-scope-switch` | bundle `package.json` 的 `name`、`resolveBundleDir` 目录的包 |
-| `entryId` | bundle patch 插入行的 `id`（compose 后） | Loader entry 身份（`loader.entries()` 的 `id`） |
-| `ownerKey` | `dsh-scope-switch` | 四个过滤服务比较的键 = `barePackageName(entry.options.name)`（可能含相对/filed URL → 无包名=unmapped） |
+| `bundleKey` | `@local/dsh-scope-switch` | profile `bundles`/deps 键、`listBundles().name`、UI `row.id`、**配置 off/on 令牌**、允许名单 |
+| `packageName` | `dsh-scope-switch` | `package.json.name`、包目录身份 |
+| `fullEntryId` | `group:child`（`EntryTree.sep` = `:`） | Loader entry 完整身份；`loader.entries()` 的 `id` |
+| `ownerKey` | `dsh-scope-switch` | 四过滤服务比较键 = `barePackageName(entry.options.name)` |
 
-**映射推导（权威、单一实现，放在 app-boot 新 helper，plugin-manager 暴露给插件）**：
-- `bundleOwnerInfo(bundleKey)`（读盘/可缓存）：
-  1. `dir = resolveBundleDir("dsh", bundleKey, installAnchor, profileDir)` → `manifest.name` = packageName；
-  2. `bundleRows(bundleKey)` 按顺序 compose bundle 自己的 patches → 记录 **由本 bundle 引入的 entry id 集合** `entryIds`（含 group 容器的子 id，用 EntryTree.sep 规则）与每个叶子 entry 的解析后 `name`：
-     - `ownerKey` = `barePackageName(resolvedName)`（必须存在，且该包解析结果**在 bundle dir 内 / 包身份=packageName 或 alias**；否则该 entry `ownerKey=null`（unmapped，见 §2 拒绝））。
-  3. 返回 `{bundleKey, packageName, dir, entryIds:[...], ownerKeys:[...], ownersByEntryId:{entryId→ownerKey}}`。
-- **映射当前实例已暴露的别名场景**：`@local/dsh-scope-switch`（bundleKey）→ packageName `dsh-scope-switch`，patch 插入 `name: dsh-scope-switch` → ownerKey `dsh-scope-switch`。UI/配置用 bundleKey；过滤器比较 ownerKey；**plugin `hostOffForSession` 负责把生效的 bundleKey 集合翻译成 ownerKey 集合**（四个过滤服务不改）。
-- plugin-manager 补丁（Patch 12）新增 `scopeOwners(bundleKey) → {bundleKey, packageName, entryIds, ownerKeys}`（同步、带 mtime 缓存）；插件同步读它。映射缺失/解析失败：
-  - 已 `selected` 的 bundle 用于现有 off/on：fallback `ownerKey = barePackageName(bundleKey)`，如无包名（unmapped）→ 该 token 不产生 owner 掩码 + warning（既有能力限制）。
-  - provisional：映射不完整（有 entry 无 ownerKey）→ 不 eligible（fail-closed）。
-- Settings `listPlugins` 过滤：用 **entryId 归属**（`entryId ∈ loadedProvisional 的 entryIds`），不是名字比较。
-- `loadedP`（provisional 已加载）：以 **loaded entry id ∩ 各 bundle 的 entryIds**（来自 `scopeOwners`），再得 bundleKey 集合；unmapped 的 remainder 记 warning `unmappedEntries`（不可掩码、不称“全掩码”）。
+- **`scopeOwners(bundleKey)`（plugin-manager 暴露，同步；纯身份，不看 allowlist/安全门/selected）**：
+  1. `dir = resolveBundleDir(...)`、`manifest.name`（读失败 → `{unmapped:true, reasons:['manifest-unreadable']}`）；
+  2. 用 app-boot 新 helper `scopeBundleEntriesRaw(binName, context, bundleKey)`：**锚定前 raw patch** 逐行递归（group 子行完整 id = 父 ids 用 `EntryTree.sep` join；**缺 `id` 的行记为 `id-unmapped`**）→ 返回 `entries:[{fullId, rawName, name, group}]`；
+  3. 叶子：`ownerKey = barePackageName(rawName)`（rawName 必须是包 specifier；拿不到 → `unmappedEntryIds`）；group 容器只入 `entryIds`；
+  4. 返回 `{bundleKey, packageName, dir, entryIds:[fullId…], ownerKeys:[…], ownersByEntryId, unmappedEntryIds, mapping:'ok'|'partial'|'unmapped', reasons[]}`；
+  5. 失败/部分：**绝不 fallback `barePackageName(bundleKey)`**（alias 会变 `@local/dsh-scope-switch` 错键）。
+- 缓存：key = `dir + [profile package.json, allowlist, config.json, bundle package.json, 每个 bundle patch 文件, selected 层涉及文件].map(realpath+mtimeMs+size)`；`pluginManager.invalidateScopeCache()` 在 put/install/remove、`/apply` 保存后调用；mtime 变化自然失效。
+- 插件 `hostOffForSession`：生效 bundleKey 集合 → `scopeOwners(k)` → `ownerKeys`（**selected 与 provisional 同一路径**）；`mapping !== 'ok'`：仍用其得到的 ownerKeys 中可用部分，`unmappedEntryIds` 进警告（unmapped 无法掩码——既有局限，明示）。
+- Settings `listPlugins` 过滤 provisional：用 `entryIds` 归属（`plugin-manager` 内部以 `scopeOwners` + loader entry 完整 id 求 `loadedProvisional`），不看名字。
+- 行源/候选：app-boot 不再做 `scopeCandidatesFor`；**plugin-manager**（Patch 12）持有行源 `applicableBundles()` = `selectedKeys` ∪ `listBundles` 里 `installed===true || availability==='installation'` ∪ 现有 config 令牌（stale）；逐行调 app-boot `scopeBundleCandidate(...)` 得候选报告。
 
-## 2. 安全门（v3 细化）
+## 2. 安全门（可执行契约；provisionalEligible = 全部通过）
 
-**provisionalEligible（bundleKey）= 全部满足**：
-1. **双重声明（AND）**：
-   - 作者侧：bundle `package.json` 里 `dsh.scopeSafe === true`（作者声明的边界句）；**且**
-   - 用户侧：`<profileContext.home>/plugin-scope/scope-safe-bundles.json` 的 `{ "bundles": ["<bundleKey>", …] }` 列出该 bundleKey（**用户对「加载后非模型副作用全局生效」的显式同意**；仅作者声明不生效）。
-2. **解析**：`resolveBundleDir` 成功、`dsh.bundle` 存在、patch 文件可 `loadOverlayPatches` 且 compose 成功。
-3. **结构校验（逐 patch 文件按顺序、bundle 局部归属）**：
-   - 只允许 **insert** 类补丁；出现覆盖既有（非本 bundle 先前引入的）id 的 patch、`remove`、或任何针对既有 entry 的 update → 拒（`foreign-id`）。
-   - 逐 op 维护 bundle 局部 `introduced ids` 与 `group containers`：
-     - `insert` 一行/一组：若其 `id` 已被先前（非本 bundle）层占用 → 拒；若带 `group` → 记容器；其子项只可引用本 bundle 自己组的 id；
-     - 叶子 entry：解析后 `name` 必须满足 `barePackageName(resolvedName) === packageName` **且** 解析模块位于 bundle dir 内（拒绝：相对路径、绝对路径、file URL、跨包 specifier、匿名 owner、外部 include/group 指向 bundle 外）；
-     - 不得带 `disabled:false`/其它去解锁被上层禁用的语义（拒）。
-   - 拒绝：`PROTECTED_PLUGINS`、`management-required`、`dsh-scope-switch` 自身、平台 `assertBundlePlatform` 失败、`evaluatePluginCompatibility` 未豁免冲突。
-4. 任一失败 → `eligible=false`, `reasons[]`（细分类：`no-user-ack/no-author-decl/not-bundle/unresolved/bad-patch/foreign-id/foreign-name/foreign-group/protected/self/platform/compat/owner-unmapped/…`）；`/state` 行带 reasons tooltip；app-boot 加载时同样拒绝并 `console.warn`（不静默）。
-5. **残留已披露**：通过安全门只保证 owner/过滤边界；非模型副作用（HTTP/MCP/连接/事件/UI）仍全局生效（用户允许名单即确认）。
+1. **双重声明（AND）**：① 作者：bundle `package.json` `dsh.scopeSafe === true`；② 用户：`<profileContext.home>/plugin-scope/scope-safe-bundles.json`（`{bundles:["<bundleKey>",…]}`，元素 string；格式坏 → 无候选 + warning）。仅作者或仅用户都不 eligible。
+2. **路径**：`dsh.bundle` 存在；`bundlePatchPaths(dir, bundle)` 每个文件 `realpath` 在 `realpath(dir)+sep` 内（否则 `patch-outside`）；patch 可解析。
+3. **Raw 方言校验（锚定前；不用 `applyPatches` 的宽容行为做安全判断）**：app-boot 新 helper `loadRawBundlePatches(binName, context, bundleKey)` 以 `entryListSchema` 读 raw（保留 `!!js` 与原始 name），以下全拒并给 reason：
+   - 任意位置 `isJsExpr`（`!!js` 表达式）→ `js-expression`；
+   - 顶层 patch op 键 ⊆ `{id, insert}`；非 insert op（`{id, …overrides}` 等）→ `overrides-not-allowed`；`id` 若出现须字面 string；
+   - `insert` 是非空数组，元素为字面对象；每行键 ⊆ `{id, name, group, config}`：
+     - **`id` 必须存在且为非空字面 string**（缺失 → `missing-id`；重复 → `duplicate-id`）；
+     - `group` 存在时必须为字面 `true` 且 `config` 为非空行数组（递归校验）；容器行不得带 `name`；
+     - 叶子行必须 `name` 为字面 string 且无 `group`/`config`；
+     - **任何其它键**（含 `disabled`（即使 false）、`inject`、`name` 在 group 上、顶层 op 的 `disabled` 等）→ `disallowed-field`；extra metadata 一律拒；
+   - 顶层 `insert + id`：目标 id 必须是**本 bundle 先前 op 引入的 group 容器**（同 bundle ledger）→ 否则 `foreign-group`。
+4. **全层 ownership ledger**（按有效组合顺序）：`dsh.profile.bundles`（按序，各 bundle patches 按文件顺序）→ profile `cordis.patch.yml` → `<home>/cordis.patch.yml` → `context.overlays` → 然后候选 provisional（按 config 中 `on` 出现顺序逐个）：
+   - 记录 `ids: Map<fullId, {layer, bundleKey?}>`、`groups: Set<fullId>`；
+   - 候选插入的每个 fullId 不得已存在于 ledger（`foreign-id`）；同 bundle 内重复已在 §3 拒；
+   - 候选的 group-insert 目标 id 必须 ∈ 同 bundle 已引入集合。
+   - 通过后才把候选行并入 ledger（后续候选与它冲突则后者拒）。
+5. **name / package 身份**：叶子 `rawName` 必须 === `packageName` 或 `packageName + '/'` 前缀（包 specifier；拒相对/绝对/file URL/`node:`/内建/跨包 → `non-package-name`）；用 `createRequire(join(dir,'package.json')).resolve(rawName)`（ESM `import.meta.resolve` 同义）→ realpath 必须在 `realpath(dir)` 内（`name-outside-package`）。
+6. **deny**：`PROTECTED_PLUGINS`、本插件自身（bundleKey 与 packageName）、`plugin-manager` 的 `ownerEntryId`/`management-required`、`protectsManager(bundleKey)` 为真；平台 `assertBundlePlatform`、兼容 `evaluatePluginCompatibility`（未豁免冲突）；任一失败 → `reasons[]`。
+7. reasons 码集（例）：`no-user-ack / no-author-decl / not-bundle / unresolved / patch-outside / bad-patch / js-expression / overrides-not-allowed / missing-id / duplicate-id / disallowed-field / foreign-id / foreign-group / non-package-name / name-outside-package / owner-unmapped / protected / self / manager / platform / compat`。
+8. 非模型副作用（连接/事件/UI）全局仍生效——用户允许名单即对每个 bundle 的确认；UI/README 明示。
 
-## 3. 策略与 fail-closed 状态（v3）
+## 3. 策略 / fail-closed 状态
 
-- `resolveHostOff({ baseOff = [], workspace, session })`：`off = (baseOff ∪ ws.off ∪ sess.off) − ws.on − sess.on`（`baseOff` 为 **ownerKey** 集合；`on` 可撤 baseOff）。
-- 插件服务 `hostOffForSession(sessionId)`（同步）：
-  - `selectedKeys`：读 `<profileContext.dir>/package.json` 的 `dsh.profile.bundles`（**权威 profileContext**；按 dir+mtime+size 缓存；失败用 last-good；**从没成功**→ `failClosed=true`：把**可归属**的所有 loaded entry 的 ownerKey 全放入 baseOff + warning `selected-unknown`；unmapped 条目明确记 `unmappedEntries`（无法掩码，既有局限）——不把警告写成“无条件全掩码”）；
-  - `loadedBundleKeys`：`loader.entries()`（非 group）的 entry id ∪ `scopeOwners` 的 `entryIds` 映射；`loadedProvisional = loadedBundleKeys \ selectedKeys`；`baseOffKeys = ownerKeys(loadedProvisional)`；
-  - `desiredP`：config `hostPlugins.{workspaces,sessions}.*.on` ∩ `provisionalEligible`（候选缓存来自 `pluginManager.scopeCandidates()`）；`desiredOwners = ownerKeys(desiredP)`；
-  - **`baseOff = loadedOwners ∪ desiredOwners`**（fail-closed：加载着/desired 未加载都掩码）；config 不可读 → desired=∅、scope 层=∅、`baseOff=loadedOwners`；
-  - `pendingLoad = desiredP \ loadedProvisional`；`pendingRemoval = loadedProvisional \ desiredP`。
-- 跨 bundle 同名 owner？映射按 bundle 归属优先；ownerKey 相同的两个 bundle（同 packageName 不可能装两份）不处理。
-- `/state`：
-  - `host.rows[] = { id: bundleKey, label, selected, scopable, provisionalEligible, provisionalLoaded, eligibleReasons[] }`，行源 = **并集**：`selectedKeys` ∪ `listBundles` 中 `installed===true || availability==='installation'` ∪ 已有 config 令牌（未知令牌行带 `stale:true`；selected 缺失依赖仍有行，`installed:false`、`scopable:true?`→selected 行保持可 off/on 现状）；
-  - `host.provisional = { desired:[bundleKey], loaded:[…], pendingLoad:[…], pendingRemoval:[…], unmappedEntries:[…] }`；
-  - `host.inheritedOff`（**ownerKey** 数组）：workspace 面板 = `baseOff`；session 面板 = `(baseOff ∪ ws.offOwners) − ws.onOwners`；`effectiveOff` 完整公式（ws/sess 的 off/on 先翻译 ownerKeys 再合并）；`host.ownerKeys = { <bundleKey>: [ownerKeys…] }`（调试/可验证）；warnings：`selected-unknown / config-unavailable / unmappedEntries / orphanOn / scope-removing` 去重。
-- stale 令牌策略（v3）：`/apply` 中：
-  - `off/on` 每个字符串：若 ∈ selectedKeys ∪ eligible ∪ **当前已存于该 (kind,id) 层的旧令牌** → 接受；
-  - 旧令牌保留（不新增）但在新数组里没有 → 自然被移除；旧令牌被**继续提交**且仍无效 → 服务端**剔除**并响应 `droppedStale:[…]`（不 400，避免 UI 提交隐藏旧值被卡）；
-  - **新增**的无效令牌（不在旧层也不是 selected/eligible）→ **400** `{error, invalid:[…]}` 不落盘；removeBundle 进行中的 bundle → 409 `{error:'removing', removing:[…]}`。
-  - 把 `off/on` 拆成 ownerKeys 时只认有效令牌。
+- `resolveHostOff({baseOff=[], workspace, session})`（ownerKey 语义）：`off = (baseOff ∪ ws.off ∪ sess.off) − ws.on − sess.on`。
+- `hostOffForSession(sessionId)`（同步）：
+  - `selectedKeys`：读 `<profileContext.dir>/package.json`（`dsh.profile.bundles`；缓存 dir+mtime+size；失败 last-good；**从未成功**→ `selectedUnknown=true`）；
+  - `loadedProvisionals`：`loader.entries()` 的**完整 id** ∩ 各 bundle `scopeOwners.entryIds` → bundleKey 集合（unmapped loader entries → `unmappedEntries` 警告）；`loadedOwners = ownerKeys(loadedProvisionals)`；
+  - `desiredP = on-set ∩ provisionalEligible`（候选缓存来自 `pluginManager.scopeCandidates()`；未暖→ `on ∩ ¬selectedKeys` 保守）；`desiredOwners`；
+  - **`baseOff = (selectedUnknown ? allOwnedOwners : loadedOwners) ∪ desiredOwners`**；config 不可读 → desired=∅、scope 层=∅、`baseOff = selectedUnknown ? allOwnedOwners : loadedOwners`；
+  - `pendingLoad = desiredP \ loadedProvisionals`；`pendingRemoval = loadedProvisionals \ desiredP`；
+  - `orphanOn`：config `on` 里不属于任何已知 workspace/session 的令牌（workspaceRegistry；无法判定不报）→ warnings（保留不删）。
+- `/state`（顶层已有 `version`）增：
+  - `host.rows[] = {id:bundleKey,label,selected,installed,scopable,provisionalEligible,provisionalLoaded,eligibleReasons[],stale?}`（行源并集 §1；selected 缺失依赖仍有行）；
+  - `host.scopable = selected || provisionalEligible`；
+  - `host.ownerKeys = {bundleKey: [ownerKey…]}`（映射透明）；
+  - `host.provisional = {desired, loaded, pendingLoad, pendingRemoval, unmappedEntries, version, seq}`（version/seq = 最近一次完成的 host 保存/重算；初值 0/null）；
+  - `host.inheritedOff`（ownerKey 数组）: workspace=`baseOff`; session=`(baseOff ∪ ws.offOwners) − ws.onOwners`；`effectiveOff` 完整公式；`warnings[]`（`selected-unknown/config-unavailable/unmappedEntries/orphanOn/scope-removing/…` 去重）。
+  - 兼容：既有 `rows/baseDisabled/layer/inherited/effectiveOff`（preset 行）语义不变；`host.layer.{off,on}` 保持 **bundleKey 令牌**（UI 显示）；`host.inheritedOff/effectiveOff` 变 ownerKey（**行为修正**，见 §8 兼容）。
+- stale 令牌（校验在 `store.update` mutator 内、锁内、与同一 `(kind,id)` 旧层比）：顺序：1) 形状（string[]）→ 2) `scopeRemoving` → 409；3) 逐令牌：有效（selected∪eligible∪行源存在）保留；无效但**在旧层**→丢并记 `droppedStale`；无效且不在旧层 → throw `invalid:token`；4) 归一化（on 胜）→ 写。不在走前锁外读旧层（避免竞态）。
 
-## 4. 预加载（宿主补丁 A：`dsh-app-boot`）
+## 4. 预加载（宿主补丁 A：`dsh-app-boot`，Patch 11）
 
-新增 **Patch 11**：
-- 新 helper（导出）：
-  - `scopeBundleCandidate(binName, context, bundleKey, deny?)` → §2 全套校验 + §1 映射（返回 `{eligible, reasons, bundleKey, packageName, dir, entryIds, ownerKeys, ownersByEntryId, patches?}`）；
-  - `scopeCandidatesFor(binName, context)`：扫描 selected ∪ installed/availability 行做候选报告；
-  - `scopeProvisionalPatches(binName, context)`：读 `<context.home>/plugin-scope/config.json` 的 `on` 集合 → 对 `on` 中的候选（通过 §2）返回 `loadOverlayPatches` 结果；失败者 skip + `console.warn("scope-switch provisional skip <bundleKey>: <reasons>")`（限频）。
-- `readProfilePatches` 在 `readBundlePatches(...)` 之后追加 `scopeProvisionalPatches(binName, context)`（**不**改 selected/profile；不写任何文件）。
-- boot（`dsh/lib/profile-boot-*.js` 已调）与 HMR reconcile 同源生效。
-- 注意：App-boot 在 compose 中会把相对插入 name 解析为 file URL —— 归属校验用**解析后的值**（§2 规则），helper 在返回前完成，不需要调用方二次校验。
+- 导出：`scopeBundleCandidate(binName, context, bundleKey, deny?)`（§1 映射 + §2 全套；不加载模块）、`scopeBundleEntriesRaw`、`loadRawBundlePatches`、`scopeProvisionalPatches(binName, context)`。
+- `readProfilePatches`：`readBundlePatches(...)` 后追加 `scopeProvisionalPatches`：
+  - 读 `<context.home>/plugin-scope/config.json` 的 `on` 集；**先读 selected**（`readProfileManifest(binName, context.dir).dsh.profile.bundles`）——**selected 不可读 → 不追加任何 provisional（不加载）+ warn `selected-unknown`**（与运行时 fail-closed 对齐）；
+  - 对每个 on 令牌（去重）调 `scopeBundleCandidate`：eligible → `bundlePatchPaths + loadOverlayPatches` 返回；否则 skip + warn（含 reasons，限频）；
+  - 不改 profile 文件、不写盘。
+- boot（`profile-boot` 已调）与 HMR reconcile 同源；loading 失败不会使 boot 崩（逐 bundle try/catch + warn）。
+- 不改 app-boot 的 `applyPatches/composeEntries` 宽容语义（只作为 compose 使用；安全判断全在 raw validator）。
 
-## 5. 运行时 apply / reconcile（v3）
+## 5. 运行时 apply / reconcile / 并发（插件）
 
-- `POST /apply`（section `hostPlugins`）：
-  1. 校验（§3 stale 规则 + 400/409）；
-  2. `store.update(...)`（写盘 + 事件 `effective-saved`，`target:{kind,id,section:'hostPlugins'}`；并发锁内串行）；
-  3. 计算 desiredP 新值 vs `loadedProvisional`：
-     - 相等 → `runtime:{version, changed:false}`，不发额外事件；
-     - 不等：`hmr = ctx.get('hmr')`：
-       - 无 hmr → `runtime:{version, changed:true, reconciled:false, needsRestart:true, restartReason:'no-hmr'}`（**统一字段名 restartReason**）；配置保留；UI「已保存，需重启 DSH 生效」；baseOff 仍含 loaded∪desired（不泄露）；
-       - 有 hmr → `await hmr.runExclusive(() => hmr.reconcileProfile([]))`：
-         - 结果 `rr = r?.restartReason ?? r?.pending?.[0]?.reason`；`rr === void 0 && !error` → `reconciled:true`；
-         - `rr !== undefined` → `reconciled:false, needsRestart:true, restartReason:rr`；
-         - 抛错 → `reconciled:false, error:String(e)`（baseOff 仍 include loaded∪desired）；
-         - 响应 `runtime:{version, changed:true, reconciled, needsRestart?, restartReason?, error?, warnings?}`（`version` = 本次写入 version；`seq` = 插件内单调 reconcile 序号，事件也不带/或带同一 seq）；
-  4. 若 changed 且 reconcile 完成（无论成败）→ emit `host-plugins/provisional-changed` `{version, seq, provisional:{desired,loaded,pendingLoad,pendingRemoval}, reconciled, needsRestart?, restartReason?, error?}`；事件顺序：`effective-saved` → `provisional-changed`。
-- 并发：两次保存由 store 锁串行写；reconcile 在 hmr 锁内串行；每次响应带自己的 `version/seq`；后一次 reconcile 以最新 config 为准。客户端只认 `saved`；rerender 用响应里的 `runtime` + 重拉 `/state`（以 `/state.provisional.version` 为准）。
-- `host-plugins/effective-saved` 事件与现有 emit 路由：`target.section === 'hostPlugins'`（插件 emit callback 已按此分流）；`dropBundleEverywhere` 写 config 时也带 `target:{section:'hostPlugins', kind:'bundle', id:bundleKey}`（不是默认 rows！v3）。
-- 保存按钮文案/提示：`saved` 成功 toast；`runtime.needsRestart` → 黄色提示含 restartReason；`runtime.error` → 红色；绝不把失败当已生效。
+- 插件级 `hostSaveQueue`（Promise 链互斥）：**host 节保存整个过程**（校验写入→reconcile→事件）在队列内串行；rows 节保存不走队列（只 store 锁）。
+- `seq`：`store.update` 锁内分配（每 `(kind,id,section)` 更新事件一个递增整数；与 `version` 同序）；随返回值 `{saved, version, seq}` 返回；生效事件带同一 seq。`/apply` 校验失败（400/409）不分配 seq、无事件。
+- `POST /apply`（host 节；在 `hostSaveQueue` 内）：
+  1. `store.update(mutator)`：mutator 内做 §3 stale/校验/归一化；throw `invalid` → 400 `{error:'invalid', invalid:[…], errorField}`；removing → 409 `{error:'removing', removing:[…]}`；成功 → `{saved:true, version, seq, droppedStale?}`；store 在保存后 emit `host-plugins/effective-saved`（`{type,target:{kind,id,section:'hostPlugins'},version,seq}`）。
+  2. desiredP 与 loadedProvisionals 比较：相同 → 无 reconcile、无 provisional-changed；不同 →
+     - no hmr → `runtime = {version, seq, changed:true, reconciled:false, needsRestart:true, restartReason:'no-hmr'}`；emit `host-plugins/provisional-changed`（同 version/seq）；
+     - hmr → `await hmr.runExclusive(() => hmr.reconcileProfile([]))`（**此调用只在无已持有 exclusive 的路径**；removeBundle 有自己的 exclusive 路径，不调用此函数）：
+       - `rr = r?.restartReason ?? r?.pending?.[0]?.reason`；无错且 `rr===undefined` → `reconciled:true`；`rr!==undefined` → `needsRestart:true, restartReason:rr`；抛错 → `error:String(e)`（`baseOff` 仍含 loaded∪desired）；
+       - `runtime = {version,seq,changed:true,reconciled,needsRestart?,restartReason?,error?,warnings?}`；emit `provisional-changed` `{version,seq,...runtime, provisional:{desired,loaded,pendingLoad,pendingRemoval}}`。
+  3. 响应：`{saved:true, version, seq, droppedStale?, runtime?, provisional?}`（`saved` 与运行时生效分离）；`/state.host.provisional.{version,seq}` 由插件内存记最近完成值（重启后 0/null）。
+  - 线性化：`hostSaveQueue` 保证 host 保存 n 的 `effective-saved(n) → reconcile(n) → provisional-changed(n)` 不被 n+1 打断；rows 保存可能穿插（各带自己 version/seq，不影响 provisional），客户端按 `seq` 忽略旧事件、每次保存/事件后重拉 `/state`。
+- 客户端：保存请求 in-flight 禁用按钮；处理 400（invalid 提示）/409（removing）/`droppedStale` toast；toast 只对 `saved` 说“已保存”，再按 `runtime`（成功/needsRestart+restartReason/error）显示第二条；重拉 `/state` 刷新 rows/provisional/warnings；banner 显示 pendingLoad/pendingRemoval/orphanOn/unmappedEntries/needsRestart；行三态按 `row.scopable`（`!scopable → 不可用 + reasons tooltip`；`selected` 行照旧；候选行继承=继承·关）。
 
-## 6. 卸载与插件库存（宿主补丁 B：`dsh-plugin-manager`）
+## 6. 卸载与库存（宿主补丁 B：`dsh-plugin-manager`，Patch 12）
 
-新增 **Patch 12**：
-1. `listPlugins()`：过滤 provisional entries —— 按 **entryId**：`loadedProvisional`（§1/§3 由 plugin-manager patch 自己算：selected(profile manifest) + loader entries→scopeOwners 映射）的 `entryIds` 从结果中剔除。设置库存不再把 provisional 显示“已启用”；bundle 卡片仍 `enabled=false`。
-2. `scopeCandidates()`（async）：扫描行源（selected ∪ installed/installation 行）→ 调 app-boot `scopeBundleCandidate` + deny `{PROTECTED_PLUGINS, 自身}` → `[{bundleKey, selected, installed, eligibility, reasons[], ownerKeys, entryIds}]`；`scopeOwners(bundleKey)`（同步，mtime 缓存）供插件 `hostOffForSession` 翻译 ownerKeys。
-3. `removeBundle(name)`（Patch 12）：检查现有流程并在其 **HMR exclusive 事务内**前置：
-   - `removing.add(name)`（插件 `/apply` 校验读 `scopeRemoving(name)`）；
-   - 若 `name` 有 provisional entries 存活（loadedProvisional 含它）：
-     - drop config：`await ctx.get('scopeSwitch')?.dropBundleEverywhere(name)`（**同步/异步落盘**；失败 → **抛出/中止 removeBundle**，不留半截）；
-     - 无 `hmr`：沿用原 stop-profile / 需重启语义（提示重启后移除；不得在进程里报成功 remove）；
-     - 有 `hmr`：**在同一 `hmr.runExclusive` 内强制重组一次**（`reconcileProfile(requiredIds)`，使 provisional entries 真正卸载），再继续原 deselect/reload + `bundle-in-use` 检查；
-   - 成功移除后复查 config（移除期间若有并发 `/apply` 重新写入该 name 的令牌 → 再 drop 一次并在响应 warnings 报告；`/apply` 因 `removing` 拒绝新写）；
-   - 结束 `removing.delete(name)`（finally）。
-   - `dropBundleEverywhere(name)`：插件方法 —— 用 `store.update` 从 `hostPlugins.{workspaces,sessions}.*` 的 `off`/`on` 删 name，`target:{kind:'bundle', id:name, section:'hostPlugins'}`；失败返回 `{saved:false,error}` → removeBundle 中止。
-4. 残留（明确写出，不装作闭环）：`dsh-host-plugin-inventory` 的 `pluginInventory.list()` 远程/设置侧若直接用 Loader entries 仍会列出 provisional entries；`dsh-config-editor.configuration()` 用 `loadProfileDirectory`（selected）但 entries 有 provisional（其 inherited config 可能显示为空）。可后续再补（或把“需在该处显示”的 bundle 排除在允许名单之外）。
+1. `listPlugins()`：按 **fullEntryId** 剔除 `loadedProvisionals`（`entryId ∈ owners.entryIds` 且 bundle 非 selected）。bundle 卡片（`listBundles`，靠 selected）仍 `enabled=false`。
+2. `scopeCandidates()`（async）：行源 `applicableBundles()`（§1）→ 调 `scopeBundleCandidate(..., deny PRO TECTED+self)` → `[{bundleKey,selected,installed,eligible,reasons[],ownerKeys,entryIds}]`；`scopeOwners(bundleKey)`（同步、缓存 §1）；`invalidateScopeCache()`；`scopeRemoving(name)`（同步，见下）。
+3. `removeBundle(name)` 补丁（改写为包 try/finally）：
+   - `this.scopeRemoving.add(name)`（**覆盖整个 `change()`**，含 `runPnpm remove` 与两次 `configure`）；`finally scopeRemoving.delete(name)`；
+   - 在 HMR exclusive 的 `configure` op 内（**不调用 runExclusive**）：
+     - 判定 provisional 存活：`name` 非 selected 且 `bundleEntries(name)` full ids ∩ `loader.entries()` ids ≠ ∅ 或 config on 含 name；
+     - **no hmr**（`this.ownerContext.get('hmr')===void 0`）：若 provisional 存活 → 抛 `ManagementFailure('provisional-loaded')`（提示先清 on / 重启后移除）；**不 drop、不改配置、不做 pnpm remove**；
+     - **hmr**：`const scope = this.ownerContext.get('scopeSwitch'); if (typeof scope?.dropBundleEverywhere !== 'function') throw …`；`const d = await scope.dropBundleEverywhere(name)`（写入 `hostPlugins`、target.section='hostPlugins'、store 锁内；失败 `saved!==true` → **抛错中止**，不 deselect/pnpm）；`await this.reload()`（当前 exclusive 内 `hmr.reconcileProfile` → 卸载 provisional entries；`restartReason` 非空 → 抛/中止提醒重启）；复查 config 若又有该 name（并发 /apply 已被 `scopeRemoving` 409 挡，仅兜底）→ 再 drop；
+     - 之后原逻辑：bundle 检查 →（selected 才会 deselect+reload）→ `bundle-in-use` 检查改用 **fullEntryId** 与 loader `entry.id` 比较；
+   - `runPnpm remove` 之后、最终 `configure(publishAndReload)`；成功后 `invalidateScopeCache()`；`finally` 保证 removing 释放。
+   - 若 `scopeSwitch` 服务缺失（插件未装）：保留原行为（provisional 不存在）。
+4. 残留（写明）：`dsh-host-plugin-inventory` 的 `pluginInventory.list()`（Loader entries）与 `dsh-config-editor.configuration()`（`loadProfileDirectory` selected）都可能看到 provisional entries；v1 不做补丁，UI/README 注明（需要显示的 bundle 暂不列入 allowlist）。
 
-## 7. 行源、孤儿 `on` 与其它边界（v3）
+## 7. 行源 / 孤儿 on / 其它
 
-- `listHostPlugins()`（插件）行源 = `selectedKeys` ∪ `listBundles` 中 `installed===true || availability==='installation'` 的行 ∪ 现有 config 令牌（`stale` 行）；**selected 但不 installed/解析失败的 bundle 仍保留行**（`selected:true, installed:false`，off/on 照旧；不因反向功能改动既有行为）。
-- 孤儿/过期 scope 的 `on`：保留（不自动删），启动时会被计入 desiredP 从而加载（副作用全局但被 baseOff 掩码，不泄露模型能力）；`/state` `warnings` 给 `orphanOn:[bundleKey…]`（按 workspaceRegistry/session 列表对照）；UI 横幅提示，用户可手动删。
-- `pluginInventory.list`/config-editor 残留见 §6.4；`dsh-scope-switch` 自身永不作为 provisional 候选（§2 deny self）。
-- `baseOff`/`inheritedOff`/`effectiveOff` 全部是 **ownerKey** 语义；`host.ownerKeys` 映射外露便于核对。
+- 行源并集 §1（selected 缺失也保留，`installed:false`；仍可 off/on 现有行为）；`stale:true` 行展示 + 可清除；`orphanOn` 保留 + warnings + 横幅；`dsh-scope-switch` 自身永不候选。
+- 既有 selected bundle（含 protected/alias）off/on 行为：走同一 `scopeOwners` 翻译（**alias 修正**）；`mapping` 失败不崩溃，warn。
 
-## 8. 改动清单（预计）
+## 8. 兼容性 / 已知行为修正
 
-- `host-patch/stage.mjs` FILES += `dsh-app-boot/lib/index.js`、`dsh-plugin-manager/lib/index.js`（manifest 9→11；新条目只追加不覆盖旧原件）。
-- `host-patch/make-patches.mjs`：Patch 11（app-boot helper + readProfilePatches 追加）、Patch 12（plugin-manager：listPlugins 过滤 entryId、scopeCandidates、scopeOwners、removeBundle 流程 + removing 集合、drop 调用）。
-- 插件 `lib/policy.js`：`resolveHostOff({baseOff})`（ownerKey 语义；纯函数）。
-- 插件 `lib/index.js`：
-  - 存储目录 `profileContext.home` 权威（回退 defaultDir）；
-  - 候选/映射缓存（`pluginManager.scopeCandidates/scopeOwners`，TTL/mtime）；
-  - `hostOffForSession(sessionId)`：selected/loaded/desired → ownerKeys（fail-closed 三分支：selected-unknown、config-unavailable、unmapped 警告）；§7 orphanOn；
-  - `/state`：行并集 + flags + `host.provisional`/`warnings`/`ownerKeys`；`inheritedOff/effectiveOff` 公式；
-  - `/apply`：§3 stale/400/409 校验、`runtime` 统一字段（含 `restartReason ?? pending[0]?.reason`、`version/seq`）、事件 `effective-saved` → `provisional-changed`、reconcile 调用（`hmr.runExclusive`）；
-  - `dropBundleEverywhere(name)`（service；`target.section:'hostPlugins'`）；`apply(ctx)` 尽早 `provide('scopeSwitch')`；
-  - `listHostPlugins` 并集行源 + flags（selected/scopable/eligibility reasons）。
-- 插件 `lib/client.js`：`!row.scopable → 不可用`（reasons tooltip）；候选行三态（继承=继承·关）；banner（pendingLoad/pendingRemoval/orphanOn/needsRestart/error）；保存 toast 按 `saved` vs `runtime` 分开；行源含 selected 缺失提示。
-- `lib/config.js`：schema 不变；`dropBundleEverywhere` 走 `update`（锁内）。
-- README/设计：允许名单文件格式（`scope-safe-bundles.json`）、bundle 作者声明 `dsh.scopeSafe:true`；边界（非模型副作用全局、unmapped 不可掩码、库存/配置编辑器残留）；升级/部署（新增 2 宿主补丁）。
-- 部署：新增 2 宿主补丁文件 → `stage`（追加）→ `make-patches` → dry-run → 关 DSH → apply → 重启。
+- `/state` `host.inheritedOff/effectiveOff` 语义变为 **ownerKey**（以前为原 token 字符串混拼）；`host.layer.{off,on}` 仍 bundleKey 令牌。`lib/client.js` 现行 `inheritedOff.has(row.id)`/`effectiveOff` 展示需同步改为：状态判定用 `host.rows[].selected/scopable` + `host.layer` + `warnings`；如需显示有效 off 用 `host.ownerKeys[row.id]` 映射或只显示计数；单测更新。
+- alias bundle（`@local/dsh-scope-switch`→`dsh-scope-switch`）现行 off/on 实际不能命中 owner 的潜伏 bug 被修正（回归测试：selected alias bundle off → 四服务 owner 过滤生效）。
+- 旧 config 无 `hostPlugins` / 缺字段兼容不变；`hostPlugins` 结构不变（令牌=bundleKey）。permitted 允许名单/候选缓存独立文件，不写入 config.json。
 
-## 9. 验证计划（最小切片 A→B→C）
+## 9. 改动清单（实施阶段）
 
-**A. app-boot helper 探针（先做；临时 home + 假 profile + 假 bundle）**：用例必含
-1. alias 形态：`bundleKey=@probe/alias-pkg`，manifest name `dsh-alias-pkg`，patch `insert name: dsh-alias-pkg` → 映射 ownerKey `dsh-alias-pkg`；`scopeOwners('@probe/alias-pkg')` 返回 entryIds+ownerKeys；config 令牌用 bundleKey。
-2. selected vs 非 selected：selected bundle 不重复追加；未 selected + 双重声明（作者 `dsh.scopeSafe:true` + 用户 allowlist）=eligible 被追加；只作者声明无用户 allowlist → 拒 `no-user-ack`；只 allowlist 无作者 → 拒 `no-author-decl`。
-3. 坏形态逐一拒：override 既有 id（foreign-id）、同 bundle 正常 group+子项（通过）、子项跨 bundle id、相对/绝对/file URL/跨包 name、`disabled:false`、PROTECTED/自身、平台/兼容失败、owner-unmapped。
-4. 无 config/坏 config（不追加不多加）；坏 bundle 跳过不影响好 bundle；`on` 的某 name 不再是候选 → 不追加。
-**B. policy / service / HTTP 单测**：
-- `resolveHostOff(baseOff)` 全分支；ownerKey 翻译（alias bundle off → filter owner dsh-alias-pkg；`@local/dsh-scope-switch` 形态回归：selected 时 off/on 翻译到 `dsh-scope-switch` owner）。
-- `hostOffForSession`：selected 读失败 last-good / 从没成功 fail-closed（可归属 owner 全掩码 + unmappedEntries 警告）、config 坏→baseOff=loaded；desired/loaded/pendingLoad/pendingRemoval；unmapped 不入 owner 集合但 warning。
-- `/state` 行并集（selected 缺失仍保留、stale 令牌行、installed/installation 行、reasons）；inheritedOff/effectiveOff 公式（ownerKey 数组）；`warnings` 去重。
-- `/apply`：新增无效令牌 400；旧无效令牌（stale）提交 → droppedStale 不 400；`removing` → 409；selected 普通 bundle off/on 回归（原 33 测 + 探针全绿）；响应 runtime 三分支（成功 / `restartReason` / `pending[0].reason` / 抛错 / 无 hmr 的 `restartReason:'no-hmr'`）+ `version/seq` + 事件顺序 + 并发两次保存。
-- `dropBundleEverywhere`：写盘 target.section=hostPlugins、失败返回不吞、删名后 owner off 不再含它。
-**C. plugin-manager 补丁（mock/app 级）**：`scopeCandidates`（含 deny/行源/eligibility）；`listPlugins` 按 entryId 剔除 provisional（不按名字；alias 场景正确）；`removeBundle`：provisional 存活 + 有 hmr → drop→强制 reconcile（同 exclusive）→ deselect→通过 bundle-in-use；drop 保存失败 → 中止（不 deselect）；无 hmr → stop-profile/需重启语义；`removing` 期间 `/apply` 409；并发重写 on 的复查清理。
-**D. 真实 Cordis+Loader 探针**（可选加强）：临时 home 的真实 Loader entries：selected+provisional 两包 → loader 含 provisional entry（entryId 来自 bundle patch）；移除 on 后重跑 helper → entry 不在；四个过滤服务对 provisional bundle 的 owner 在 baseOff 时被过滤（复用现有四探针模式）。
-**E. E2E（部署后，真实机器）**：选一个已安装未启用 bundle 加 allowlist+作者声明（本地临时改该包 package.json 或选一个自带支持的）→ 面板行可操作（不再是不可用）→ 当前会话 `覆盖·开` → runtime reconciled → 工具只在本会话出现、其它会话无；设置→插件库存不显示为已启用；bundle 卡片仍「未启用」；删 `on` → 卸载；带 on 时 removeBundle 交互（自动 drop 后移除成功）；`@local/dsh-scope-switch` alias 自身 selected 时 off/on 正常（回归）。
-**F. 回归**：现有四探针（8/5/16/13/8）+ 33 单测全绿；apply/restore dry-run EXIT=0；`rebase.mjs` dry 无误。
+- `host-patch/stage.mjs` FILES += `dsh-app-boot/lib/index.js`、`dsh-plugin-manager/lib/index.js`（manifest 9→11；只追加新条目）。
+- `host-patch/make-patches.mjs`：Patch 11（app-boot：raw loader、身份/候选/安全门/ledger、`scopeProvisionalPatches`、`readProfilePatches` 追加 + selected 不可读不追加）、Patch 12（plugin-manager：`scopeOwners/scopeCandidates/invalidateScopeCache/scopeRemoving`、`listPlugins` 按 fullEntryId 过滤、`removeBundle` 改写）。
+- 插件：`lib/policy.js`（`resolveHostOff(baseOff)`）；`lib/index.js`（`profileContext.home` 权威；`scopeOwners` 翻译；`hostSaveQueue`；`seq`；`hostOffForSession` fail-closed；`/state` 新字段；`/apply` mutator 内校验 + runtime 结构 + 事件；`dropBundleEverywhere`；`listHostPlugins` 行并集；缓存失效 hook）；`lib/client.js`（scopable/reasons、banner、toast、重拉 state、seq 去旧事件）；`lib/config.js`（`update` 返回 seq、`#emitSaved` 带 seq/version；`dropBundleEverywhere` 用 update+target.section）；README/设计 §。
+- 部署：新增 2 宿主文件 → stage(new) → make-patches → dry-run → 关 DSH → `apply.mjs --apply` → 重启。
 
-## 10. 待审/风险
+## 10. 验证（A→B→C1→C2→E→F；切片顺序）
 
-1. 双重声明（作者 `dsh.scopeSafe:true` AND 用户 allowlist）是否合适？若不想改第三方 package.json，是否允许用户 allowlist 单独作为确认（=放弃作者声明）？v3 取 AND（gates.md 式安全优先）。
-2. package 的 author 声明字段名 `dsh.scopeSafe`（与 `dsh.bundle` 同级）是否接受。
-3. `loadedP` 由「loaded entry id ∩ bundle entryIds」+ 映射（`scopeOwners`）推导；host extra（非 bundle、直接 insert 的）entry 不属于任何 bundle → 不在 loadedProvisionals，不参与 baseOff；unmapped 明确不可掩码（沿用四过滤 service 现状）。
-4. `removeBundle` 无 HMR 时保持 stop-profile/需重启：是否允许“先 drop config、提示重启后移除”而不是拒绝？v3 表述：不报告成功移除；按原 stop-profile 语义。
-5. 配置编辑器/`pluginInventory.list` 残留：v1 接受（写明），后续可补。
-6. 新增 2 个宿主补丁文件（app-boot / plugin-manager）→ 需再关 DSH 部署一次；升级走 rebase。
-7. `host.inheritedOff`/`effectiveOff` 从「字符串令牌（现有 UI 用 row.id）」变为 **ownerKey**——会改变 `/state` 既有字段含义与现有客户端判定（`inheritedOff.has(row.id)`、`effectiveOff` 展示）。**必须同步改客户端/单测**：UI 的 row.id=bundleKey（selected 行）与 ownerKey（可能不同，alias 场景）；v3 规定客户端用 `host.effectiveOff` 只作状态展示，判定用 `host.rows[].selected/scopable` + `host.layer.{off,on}`（bundleKey 令牌）；`inheritedOff` 展示也按 `host.ownerKeys[row.id]` 翻译。这是一处**行为修正**（原实现 alias bundle 的 off/on 实际不匹配 owner → 不生效），需回归测试覆盖 `@local/dsh-scope-switch` 形态。
+**A. app-boot helper 探针（先做；临时 home/profile/假 bundles）**：
+- alias：bundleKey `@probe/alias-pkg`、manifest `dsh-alias-pkg`、patch `insert {id:'a1',name:'dsh-alias-pkg'}` → `scopeOwners` = {packageName:'dsh-alias-pkg', ownerKeys:['dsh-alias-pkg'], entryIds:['a1']}；**映射失败（缺 id/manifest 读失败）→ unmapped，不出现 `@probe/alias-pkg` 为 ownerKey**；
+- `group:child`：group 容器 `{id:'g1',group:true,config:[{id:'c1',name:'dsh-alias-pkg/x'}]}` → entryIds `['g1','g1:c1']`；
+- 双重声明（作者+用户 AND；各缺一拒）；坏形态逐一：缺 id、重复 id、`!!js`、`disabled:false`、额外字段、override op、foreign-id（与 selected 层冲突，如 selected 里 entry id 'x'）、foreign-group、跨 bundle 同 id（第二个候选拒）、`patch-outside`（`../`）、相对/file URL/跨包/非包名、name-outside-package、PROTECTED/self/manager deny、platform/compat；
+- 全层 ledger：selected 层（多个 bundle 顺序覆盖）→ profile/home/overlays 的 id 计入；候选通过后并入 ledger 影响后一候选；
+- selected 不可读 → 不追加 provisional + warn；好/坏 bundle 混排只跳过坏；无 config/坏 config 不追加；
+- 缓存：改 manifest/patch/allowlist/config mtime → 重新计算；`invalidateScopeCache` 生效。
+**B. policy/service/HTTP 单测（mock pluginManager/hmr/loader/store）**：
+- ownerKey 翻译（selected alias：off `@local/dsh-scope-switch` → owner `dsh-scope-switch` 过滤生效；provisional 同）；
+- `resolveHostOff(baseOff)` 全分支；`hostOffForSession`：selected 从未成功（可归属 owner 全掩码 + selected-unknown + unmappedEntries 警告）、last-good、config 坏、desired/loaded/pending；orphanOn；
+- `/state` 行并集（selected 缺失、installation、stale 行、reasons）、`host.provisional.{...,version,seq}`、`ownerKeys`、inheritedOff/effectiveOff 公式（workspace/session）；
+- `/apply`（mutator 锁内校验）：新增 invalid→400（不落盘无 seq）；旧 invalid（stale）提交→droppedStale 不 400；removing→409；selected normal off/on 回归；`hostSaveQueue` 并发两个 host 保存不乱序、各自 version/seq；事件顺序 `effective-saved → provisional-changed` 同 seq；runtime：成功 / restartReason / `pending[0].reason` / 抛错 / no-hmr→restartReason:'no-hmr' / 无变化不发 provisional-changed；rows 保存穿插带自己的 seq；客户端逻辑（若可测）处理 400/409/droppedStale/needsRestart/error、忽略旧 seq 事件、保存后重拉；
+- `dropBundleEverywhere`：写盘 + target.section=hostPlugins；失败返回 saved:false 不抛出吞错。
+**C1. plugin-manager mock/单测**：`applicableBundles` 行源；`scopeCandidates`；`scopeOwners` 缓存/invalidate；`listPlugins` 按 fullEntryId 剔除 provisional（alias 场景正确）；`scopeRemoving` 同步；`removeBundle`：hmr 路径（drop→this.reload→bundle-in-use full id 通过）、drop 失败中止、reconcile restartReason 中止、无 hmr 拒绝且配置未改、removing 覆盖 pnpm 阶段（并发 `/apply` → 409）、成功后清缓存/复查、**断言路径内无嵌套 runExclusive**。
+**C2. 真实 Loader/HMR（必做）**：临时 home 真实 Cordis+Loader：selected+provisional 两包（provisional entry 存在、full id 一致）；reconcile 后加载/卸载；`@local/...` alias + group:child；`scopeProvisionalPatches` 输出被 `readProfilePatches` 采用；失败时不到 vendored 其它范围。
+**E. E2E（部署后，真实机器）**：见前 —— 对真实无副作用小的 bundle 做 allowlist+`dsh.scopeSafe:true`（本地临时改其 package.json）→ 面板行 scopable → 当前会话 on → reconcile 生效 → `ayu_capability` 见其工具、另会话无 → 设置库存不显示已启用、卡片未启用 → off 卸载 → removeBundle 带 on 自动 drop+移除；`@local/dsh-scope-switch` alias selected off/on 回归；reset config 后 dry-run/diff 确认无残留。
+**F. 回归**：四探针（8/5/16/13/8）+ 33 单测 + apply/restore dry-run + rebase dry 全绿。
+
+## 11. 待审
+
+1. 以上 v4 是否闭合 9cb30956 的 6 组必改；还有无真实方言/流程不符。
+2. `scopeBundleCandidate` 的 raw 校验位置：在 app-boot 内使用 `entryListSchema`（yaml JSON_SCHEMA+JsExpr）读 raw——需新增 raw loader（`loadOverlayPatches` 现状会在加载时 resolve name→file URL；v4 用 raw 旁路）；是否接受在 app-boot 加这份 helper（体积/锚点）。
+3. `seq` 取 store.update 内分配（与 version 同序）是否满足「version+seq」验收；`/state.host.provisional.{version,seq}` 语义（最近完成值，重启归 0）是否接受。
+4. `removeBundle` 无 HMR + provisional：**拒绝**（保留 on，提示清 on/重启）——是否接受（vs 允许 drop+restart-required 文案）。
+5. 行源并集下 `selected` 但缺失依赖行 `scopable`：v4 取 `scopable=true`（保持现有 off/on）；缺失=installed:false 仅显示。是否接受。
+6. `dsh.scopeSafe:true` 字段名/AND 规则；允许名单格式；`pluginInventory.list`/config-editor 残留接受否。
+7. 实施顺序 A→B→C1→C2→E→F 与新增 2 宿主补丁文件（stage/manifest 9→11、需一次关 DSH 部署重启）是否批准。
