@@ -5,20 +5,25 @@ DBG step-create-b
 DBG created-b
 entries: [{"id":"ea","state":2},{"id":"eb","state":2}]
 DBG step-assemble-b
-B sections= deployment:persona-prefix,deployment:persona-suffix,sec-a,sec-b,wf-a,wf-b contexts=  vars= var_a,var_b tools= schema-a,schema-b
+B sections= deployment:persona-prefix,deployment:persona-suffix,sec-a,sec-b,wf-a,wf-b contexts=  vars= var_a,model,var_b,provider tools= schema-a,schema-b
 PASS no off（B）：sections 含 sec-a/sec-b/wf-a/wf-b — deployment:persona-prefix,deployment:persona-suffix,sec-a,sec-b,wf-a,wf-b
 PASS no off（B）：vars 含 var_a、var_b；tools 含 schema-a、schema-b — schema-a,schema-b
 PASS no off（B，b 的 suppressor 生效）：optional contexts 被抑制为空
-A sections= deployment:persona-prefix,deployment:persona-suffix,sec-b,wf-b contexts=  vars= var_b tools= schema-b
+A sections= deployment:persona-prefix,deployment:persona-suffix,sec-b,wf-b contexts=  vars= model,var_b,provider tools= schema-b
 PASS A off=plugin-a：sections 无 sec-a、无 wf-a，仍有 sec-b、wf-b — deployment:persona-prefix,deployment:persona-suffix,sec-b,wf-b
 PASS A off=plugin-a：vars 无 var_a、有 var_b
 PASS A off=plugin-a：tools 仅 schema-b — schema-b
 PASS A off=plugin-a：b 的 suppressor 仍生效（a 无 suppressor）→ contexts 为空
+PASS A off=plugin-a：model（a 的 scope 层运行时变量）不被屏蔽 → sec-b 的 {{model}} 可渲染 — SEC-B probe-model
+
+WF-B
 PASS C off=plugin-b：suppressor 失效 → contexts 可见 ctx-a，且无 ctx-b — ctx-a
 PASS C off=plugin-b：sections 有 sec-a/wf-a、无 sec-b/wf-b — deployment:persona-prefix,deployment:persona-suffix,sec-a,wf-a
+PASS C off=plugin-b：provider（b 的 global 层运行时变量）不被屏蔽 → sec-a 的 {{provider}} 可渲染 — SEC-A probe-provider
+
+WF-A
 PASS refreshContext（off 不变）：ctx-a 保留 — ctx-a
 PASS refreshContext：新 off 使 ctx-a 的 provider 被关 → accepted 旧条目被丢弃（contexts 空）
 PASS R3: 祖先 a 被关 → 全局 b 的 required dup 仍在 assemble 中 — dup
 PASS R3: refreshContext（off 不变、有有效 fallback）保留 dup — dup
-SUMMARY pass=13 fail=0
-EXIT=0
+SUMMARY pass=15 fail=0

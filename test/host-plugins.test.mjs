@@ -144,6 +144,73 @@ test('rollback 事件按两节实际差异分流（仅 host → host；仅 rows 
   assert.deepEqual(events.filter((e) => e.type === 'effective-saved').map((e) => e.target?.section).sort(), ['hostPlugins', 'rows'])
 })
 
+test('apply(ctx)：pluginManager 迟到时预热可懒重试；unknown 期间不把全部 host owner 当 off', async () => {
+  const dir = mk()
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  let pmReady = false
+  const ctx = {
+    get: (n) => {
+      if (n === 'pluginManager' && pmReady) {
+        return { listBundles: async () => [
+          { name: '@probe/a', enabled: true },
+          { name: '@probe/b', enabled: false },
+        ] }
+      }
+      if (n === 'loader') return { entries: () => [{ options: { name: '@probe/a' } }, { options: { name: '@probe/b' } }] }
+      return undefined
+    },
+    provide: () => {},
+  }
+  try {
+    const svc = pluginApply(ctx)
+    // apply 时 pluginManager 尚不可用：selectedUnknown=true，但不能把 a/b 都当 off（否则全工具被屏蔽）
+    assert.deepEqual(svc.hostOffForSession('s1'), [])
+    // 服务出现后：任一次查询触发懒预热，解析完成后按实际 enabled 计算（b 未启用 → off=['@probe/b']）
+    pmReady = true
+    assert.deepEqual(svc.hostOffForSession('s1'), [])
+    await new Promise((r) => setTimeout(r, 0))
+    assert.deepEqual(svc.hostOffForSession('s1'), ['@probe/b'])
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  }
+})
+
+test('apply(ctx)：bundle 内部实现包（非 bundleKey）不会被当成 loaded owner 全量屏蔽', async () => {
+  const dir = mk()
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  const ctx = {
+    get: (n) => {
+      if (n === 'pluginManager') return { listBundles: async () => [
+        { name: '@probe/base', enabled: true },
+        { name: '@local/dsh-session-collab', enabled: true },
+        { name: '@probe/disabled', enabled: false },
+      ] }
+      // 真实 loader.entries()：bundle 展开后的实现包 + 本地插件自身包名 + 一个加载中的非选中 bundle
+      if (n === 'loader') return { entries: () => [
+        { options: { name: '@deepseek-ai/dsh-tools' } },
+        { options: { name: '@deepseek-ai/dsh-system-prompt' } },
+        { options: { name: '@local/dsh-session-collab' } },
+        { options: { name: '@probe/disabled' } },
+      ] }
+      return undefined
+    },
+    provide: () => {},
+  }
+  try {
+    const svc = pluginApply(ctx)
+    await new Promise((r) => setTimeout(r, 0))
+    const off = svc.hostOffForSession('s1')
+    // 仅未启用的 bundle 自身 off；@deepseek-ai/* 内部实现包与已选中的本地插件都不在 off 里
+    assert.deepEqual(off, ['@probe/disabled'])
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  }
+})
+
 test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行）；事件按 section 分流', async () => {
   const dir = mk()
   const prevHome = process.env.DSH_HOME

@@ -65,9 +65,9 @@ test('B3/B4: hostOffForSession 6 格 + /state seq/epoch/lastRuntime + host apply
   assert.deepEqual(svc.hostOffForSession('s'), [])
   status = { ...status, loadedOwners: ['x'], desiredOwners: ['y'], allOwnedOwners: ['x', 'y'], warnings: ['unmappedEntries'] }
   assert.deepEqual(svc.hostOffForSession('s'), ['x', 'y'])
-  // unknown → 全可归属掩码 + 忽略 scope on
+  // unknown（预热未完成）→ 不施加 host 屏蔽（不能把全部 owner 当 off；否则全工具/提示段被屏蔽）
   status = { ...status, selectedUnknown: true }
-  assert.deepEqual(svc.hostOffForSession('s'), ['x', 'y'])
+  assert.deepEqual(svc.hostOffForSession('s'), [])
 
   const call = async (method, url, body) => {
     const h = createHttpHandler(svc)

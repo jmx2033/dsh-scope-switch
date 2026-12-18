@@ -23,9 +23,10 @@ export const name = '@probe/plugin-${n}'
 export const inject = ['systemPrompt']
 export function apply(ctx) {
   const register = (sp) => {
-    sp.section({ name: 'sec-${n}', order: 100, text: 'SEC-${n.toUpperCase()}' })
+    sp.section({ name: 'sec-${n}', order: 100, text: 'SEC-${n.toUpperCase()} {{${a ? "provider" : "model"}}}' })
     sp.context({ name: 'ctx-${n}', order: 100, text: 'CTX-${n.toUpperCase()}' })
     sp.variable('var_${n}', () => 'V${n.toUpperCase()}')
+    sp.variable('${a ? "model" : "provider"}', () => '${a ? "probe-model" : "probe-provider"}')
     sp.tools(() => ({ schemas: [{ name: 'schema-${n}', description: 'd', parameters: { type: 'object', properties: {} } }] }))
   }
   ${a ? 'ctx.inject(["systemPrompt"], (scoped) => register(scoped.systemPrompt))' : 'register(ctx.systemPrompt)'}
@@ -62,6 +63,7 @@ const sp = root.get('systemPrompt')
 const secNames = (asm) => (asm.sections ?? []).map((s) => s.name).sort().join(',')
 const ctxNames = (asm) => (asm.contexts ?? []).map((c) => c.name).sort().join(',')
 const schemaNames = (asm) => (asm.tools ?? []).map((t) => t.name).sort().join(',')
+const render = (asm) => { try { return { text: spPatched.renderPrompt(asm) } } catch (e) { return { error: String(e && e.message || e) } } }
 const agent = (id) => ({ session: { id } })
 
 console.log('DBG step-assemble-b'); const asmB = await sp.assemble({ scope: agent('sess-b') })
@@ -77,12 +79,16 @@ check('A off=plugin-a：sections 无 sec-a、无 wf-a，仍有 sec-b、wf-b', !s
 check('A off=plugin-a：vars 无 var_a、有 var_b', !('var_a' in (asmA.variables ?? {})) && 'var_b' in (asmA.variables ?? {}))
 check('A off=plugin-a：tools 仅 schema-b', schemaNames(asmA) === 'schema-b', schemaNames(asmA))
 check('A off=plugin-a：b 的 suppressor 仍生效（a 无 suppressor）→ contexts 为空', ctxNames(asmA) === '', ctxNames(asmA))
+const renderA = render(asmA)
+check('A off=plugin-a：model（a 的 scope 层运行时变量）不被屏蔽 → sec-b 的 {{model}} 可渲染', asmA.variables?.model === 'probe-model' && !!renderA.text?.includes('SEC-B probe-model'), renderA.error ?? renderA.text?.slice(0, 80))
 
 // C：off=plugin-b → b 的 suppressor 失效；b 的 ctx/provider 被过滤；a 的 ctx-a 可见
 offMap.set('sess-c', ['@probe/plugin-b'])
 const asmC = await sp.assemble({ scope: agent('sess-c') })
 check('C off=plugin-b：suppressor 失效 → contexts 可见 ctx-a，且无 ctx-b', ctxNames(asmC) === 'ctx-a', ctxNames(asmC))
 check('C off=plugin-b：sections 有 sec-a/wf-a、无 sec-b/wf-b', secNames(asmC).includes('sec-a') && secNames(asmC).includes('wf-a') && !secNames(asmC).includes('sec-b') && !secNames(asmC).includes('wf-b'), secNames(asmC))
+const renderC = render(asmC)
+check('C off=plugin-b：provider（b 的 global 层运行时变量）不被屏蔽 → sec-a 的 {{provider}} 可渲染', asmC.variables?.provider === 'probe-provider' && !!renderC.text?.includes('SEC-A probe-provider'), renderC.error ?? renderC.text?.slice(0, 80))
 
 // refreshContext：C2 初始 off=b → asm 含 ctx-a；改为 off=a+b → 旧 accepted ctx-a 应被丢弃（raw provider masked）
 offMap.set('sess-c2', ['@probe/plugin-b'])
