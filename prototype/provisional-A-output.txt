@@ -20,6 +20,11 @@ PASS 候选 {id:g,insert:[c]} 与前置 g:c 冲突 → foreign-id — ["foreign-
 PASS ledger：前置 !!js → opaque=true — {"idless":false,"opaque":true}
 PASS 候选：前置 opaque → prior-opaque fail-closed — ["prior-opaque","no-user-ack"]
 PASS scopeProvisionalPatches：selectedUnknown → warn 输出且不加载 provisional — warned=dsh-scope-switch: selected-unknown: cannot read profile manifest; no provisional
+PASS entriesRaw：id="" 按根插入 → 裸 c（非 :c） — [{"fullId":"c","name":"x","group":false}]
+PASS ledger：空 id 根插入 c 进入 ledger — ["c"]
+PASS 候选根插入 c 与前置 c 冲突 → foreign-id（不漏放） — ["foreign-id"]
+PASS entriesRaw：非字符串 id → opaque=true — {"entries":[],"idless":false,"opaque":true}
+PASS 候选非字符串 id → bad-patch fail-closed — ["bad-patch"]
 PASS ledger：前置层 id-less → idless=true
 PASS ledger：前置 id-less → 候选 prior-idless fail-closed — ["prior-idless","no-user-ack"]
 PASS ledger：前置层 entry id 收集（o1）
@@ -30,5 +35,5 @@ PASS ledger：候选 B 同 id(o1) → foreign-id（A 通过后并入 ledger 生�
 PASS ledger：hostScopeEntriesRaw 导出可用（fullId 含 group:child）
 PASS foreign-group：顶层 insert id 指向非本 bundle group → foreign-group — ["foreign-group"]
 PASS selected-unknown：profile manifest 不可读 → reasons 含 selected-unknown — ["selected-unknown","no-user-ack"]
-SUMMARY pass=32 fail=0
-EXIT=0
+SUMMARY pass=37 fail=0
+probe EXIT=0

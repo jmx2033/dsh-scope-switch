@@ -60,8 +60,10 @@ function hostScopeEntriesRaw(rows) {
     if (patch === null || typeof patch !== "object" || Array.isArray(patch)) { opaque = true; continue; }
     if (isJsExpr(patch.id) || isJsExpr(patch.insert) || isJsExpr(patch.name)) { opaque = true; continue; }
     if (Array.isArray(patch.insert)) {
-      // {id, insert}：id 是目标 group 的 id（更早引入），插入行的 fullId 必须是 id:child
-      walk(patch.insert, typeof patch.id === "string" ? patch.id : void 0);
+      // 宿主 applyPatches：id 缺失或空字符串 = 根插入（fullId 为裸 child）；非空字面 string = id:child；其它形态 → opaque
+      if (patch.id === void 0 || patch.id === "") walk(patch.insert, void 0);
+      else if (typeof patch.id === "string") walk(patch.insert, patch.id);
+      else opaque = true;
     } else if (typeof patch.id === "string") entries.push({ fullId: patch.id, name: patch.name, group: false });
     else opaque = true;
   }
@@ -149,10 +151,11 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
       if (!isRow(patch) || isJsExpr(patch.id) || isJsExpr(patch.name)) { reasons.push("js-expression"); continue; }
       if (Object.keys(patch).some((k) => !["id", "insert"].includes(k))) { reasons.push("overrides-not-allowed"); continue; }
       if (Array.isArray(patch.insert)) {
-        if (patch.id !== void 0) {
+        if (patch.id === void 0 || patch.id === "") checkRows(patch.insert, void 0); // 宿主语义：根插入
+        else if (typeof patch.id === "string") {
           if (!localGroups.has(patch.id)) { reasons.push("foreign-group"); continue; }
           checkRows(patch.insert, patch.id);
-        } else checkRows(patch.insert, void 0);
+        } else { reasons.push("bad-patch"); continue; } // 非字符串目标 → fail-closed
       } else if (patch.id !== void 0) { reasons.push("overrides-not-allowed"); continue; }
     }
   }

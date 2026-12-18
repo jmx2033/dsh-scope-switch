@@ -127,6 +127,31 @@ check('scopeProvisionalPatches：selected 已含 → 不重复追加', JSON.stri
   try { provSu = hostScopeProvisionalPatches('dsh', badCtx) } finally { process.stderr.write = origErr }
   check('scopeProvisionalPatches：selectedUnknown → warn 输出且不加载 provisional', warned.includes('selected-unknown') && Array.isArray(provSu) && provSu.length === 0, 'warned=' + warned.slice(0, 80))
 }
+
+// ===== 三复审：空字符串 id 根插入语义 + 非字符串目标 fail-closed =====
+{
+  const { hostScopeBuildLedger, hostScopeEntriesRaw } = ab
+  // 空字符串 id = 根插入 → fullId 为裸 c（不是 :c）
+  const exEmpty = hostScopeEntriesRaw([{ id: '', insert: [{ id: 'c', name: 'x' }] }])
+  check('entriesRaw：id="" 按根插入 → 裸 c（非 :c）', exEmpty.entries.some(e => e.fullId === 'c') && !exEmpty.entries.some(e => e.fullId === ':c'), JSON.stringify(exEmpty.entries))
+  // 前置层根插入 c → 候选根插入 c 冲突 → foreign-id
+  write(path.join(prof, 'cordis.patch.yml'), '- id: ""\n  insert:\n    - id: c\n      name: dsh-prior\n')
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'desktop', dsh: { profile: { bundles: [] } } }))
+  const ledE = hostScopeBuildLedger('dsh', ctx)
+  check('ledger：空 id 根插入 c 进入 ledger', ledE.ids.has('c'), JSON.stringify([...ledE.ids]))
+  makeBundle('@probe/rootc', 'dsh-rootc', '- id: ""\n  insert:\n    - id: c\n      name: dsh-rootc\n', { scopeSafe: true })
+  write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/rootc'] }))
+  const cE = hostScopeBundleCandidate('dsh', ctx, '@probe/rootc', ledE)
+  check('候选根插入 c 与前置 c 冲突 → foreign-id（不漏放）', cE.eligible === false && cE.reasons.includes('foreign-id'), JSON.stringify(cE.reasons))
+  // 非字符串 id（数字）→ entriesRaw opaque；候选 bad-patch
+  write(path.join(prof, 'cordis.patch.yml'), '')
+  const exNum = hostScopeEntriesRaw([{ id: 123, insert: [{ id: 'c', name: 'x' }] }])
+  check('entriesRaw：非字符串 id → opaque=true', exNum.opaque === true, JSON.stringify(exNum))
+  makeBundle('@probe/rawbad', 'dsh-rawbad', '- id: 123\n  insert:\n    - id: c\n      name: dsh-rawbad\n', { scopeSafe: true })
+  write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/rawbad'] }))
+  const cBad = hostScopeBundleCandidate('dsh', ctx, '@probe/rawbad', hostScopeBuildLedger('dsh', ctx))
+  check('候选非字符串 id → bad-patch fail-closed', cBad.eligible === false && cBad.reasons.includes('bad-patch'), JSON.stringify(cBad.reasons))
+}
 // ===== ledger 用例（复审必改） =====
 {
   const { hostScopeBuildLedger, hostScopeEntriesRaw } = ab
