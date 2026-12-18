@@ -27,6 +27,8 @@ const FILES = [
   'dsh-subagent/lib/index.js',
   'dsh-api-session-controller/lib/index.js',
   'dsh-commands/lib/index.js',
+  'dsh-app-boot/lib/index.js',
+  'dsh-plugin-manager/lib/index.js',
 ]
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const applyMode = process.argv.includes('--apply')

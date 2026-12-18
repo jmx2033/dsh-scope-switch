@@ -52,6 +52,16 @@
       "bytes": 20129,
       "sha256": "88909a0915e4e3b2148c72a912987c3e29ba025b5dea589a0f4543040dc34750",
       "missing": false
+    },
+    {
+      "rel": "dsh-app-boot/lib/index.js",
+      "bytes": 227100,
+      "sha256": "a8d2138bb274bd982079df14a615f6c0d5d7589c9faeae81973128a72293b6de"
+    },
+    {
+      "rel": "dsh-plugin-manager/lib/index.js",
+      "bytes": 147456,
+      "sha256": "33cbad2bdce9679a9f4fbebe072db87ecbb162e0ceb93237f6a627de07d3ab74"
     }
   ]
 }

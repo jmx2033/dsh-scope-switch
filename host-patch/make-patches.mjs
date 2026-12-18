@@ -14,6 +14,12 @@ const must = (s, old1, new1, label) => {
   if (!s.includes(old1)) throw new Error('pattern not found: ' + label)
   return s.replace(old1, new1)
 }
+const occurrences = (s, sub) => s.split(sub).length - 1
+const mustUnique = (s, old1, new1, label) => {
+  const n = occurrences(s, old1)
+  if (n !== 1) throw new Error('anchor count ' + n + ' (expected 1): ' + label)
+  return s.replace(old1, new1)
+}
 
 // ---------- Patch 1: dsh-scope 支持 view 数组（多 key 合并；单 key 不变） ----------
 {
@@ -218,4 +224,36 @@ const must = (s, old1, new1, label) => {
     s = must(s, oldBlock, newBlock, 'tools view R4')
     writePatched('dsh-tools/lib/index.js', s)
   }
+}
+
+
+
+
+// ---------- Patch 11: dsh-app-boot（provisional bundle 预载；单一真源 patch11-helpers.js） ----------
+{
+  const APP_DSH = 'D:\\DeepSeek Harness\\resources\\app\\dsh\\node_modules\\@deepseek-ai'
+  const pkg = JSON.parse(fs.readFileSync(path.join(APP_DSH, 'dsh-app-boot', 'package.json'), 'utf8'))
+  if (pkg?.dependencies?.['@deepseek-ai/dsh-official-bundles'] === void 0) throw new Error('Patch11 precheck: app-boot lacks official-bundles dependency')
+  const obPath = path.join(APP_DSH, 'dsh-official-bundles', 'lib', 'index.js')
+  const ob = fs.existsSync(obPath) ? fs.readFileSync(obPath, 'utf8') : ''
+  if (occurrences(ob, 'PROTECTED_PLUGINS') < 2) throw new Error('Patch11 precheck: official-bundles lacks PROTECTED_PLUGINS')
+  let s = readOrig('dsh-app-boot/lib/index.js')
+  s = mustUnique(s,
+    'import { dshHomePath, resolveDshHome } from "@deepseek-ai/dsh-home-paths";',
+    'import { dshHomePath, resolveDshHome } from "@deepseek-ai/dsh-home-paths";\nimport { PROTECTED_PLUGINS } from "@deepseek-ai/dsh-official-bundles";',
+    'Patch11 import')
+  const H = fs.readFileSync(path.join(ROOT, 'patch11-helpers.js'), 'utf8').split('\n').slice(1).join('\n')
+  s = mustUnique(s,
+    'function readProfilePatches(binName, context, initialProfile) {',
+    H + '\nfunction readProfilePatches(binName, context, initialProfile) {',
+    'Patch11 helpers')
+  s = mustUnique(s,
+    '\t\t...context.overlays\n\t]);',
+    '\t\t...context.overlays,\n\t\t...hostScopeProvisionalPatches(binName, context)\n\t]);',
+    'Patch11 append')
+  s = mustUnique(s,
+    'export { ',
+    'export { hostScopeDeny, hostScopeValidConfig, hostScopeOnTokens, hostScopeBare, hostScopeEntriesRaw, hostScopeBuildLedger, hostScopeBundleCandidate, hostScopeProvisionalPatches, ',
+    'Patch11 exports')
+  writePatched('dsh-app-boot/lib/index.js', s)
 }

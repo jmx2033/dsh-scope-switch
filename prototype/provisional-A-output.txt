@@ -1,0 +1,27 @@
+PASS hostScopeDeny：self + PROTECTED 含 manager
+PASS hostScopeValidConfig：合法 config 为 true
+PASS hostScopeValidConfig：坏结构 hostPlugins.workspaces=[] 为 false
+PASS hostScopeOnTokens：去重并含 token
+PASS hostScopeOnTokens：坏 config → []
+PASS 候选 alias：eligible=true（作者声明+用户 allowlist+alias 身份） — []
+PASS 候选 alias：ownerKeys 去重后=dsh-alias-pkg（非 @probe/alias-pkg） — ["dsh-alias-pkg","dsh-alias-pkg"]
+PASS 候选 alias：group:child fullId 对齐（g1、g1:c1、r1） — ["g1","g1:c1","r1"]
+PASS 候选 alias：普通 include 行不被 include 前缀误拒（含正常 group 行）
+PASS AND：无用户 allowlist → no-user-ack — ["no-user-ack"]
+PASS AND：无作者声明 → no-author-decl — ["no-author-decl"]
+PASS 坏形态：缺 id → missing-id 且 eligible=false — ["missing-id"]
+PASS 受保护：manager bundle → protected 且 eligible=false — ["protected"]
+PASS scopeProvisionalPatches：返回候选 patch（insert 含 ok2） — [{"insert":[{"id":"o1","name":"dsh-ok2"}]}]
+PASS scopeProvisionalPatches：selected 已含 → 不重复追加 — []
+PASS ledger：前置层 id-less → idless=true
+PASS ledger：前置 id-less → 候选 prior-idless fail-closed — ["prior-idless"]
+PASS ledger：前置层 entry id 收集（o1）
+PASS ledger：候选 fullId 与前置层冲突 → foreign-id — ["foreign-id"]
+PASS ledger：selected bundle 行 id 进入 ledger（顺序生效） — ["sel-row"]
+PASS ledger：候选 A（ok2）通过 — []
+PASS ledger：候选 B 同 id(o1) → foreign-id（A 通过后并入 ledger 生效） — ["foreign-id"]
+PASS ledger：hostScopeEntriesRaw 导出可用（fullId 含 group:child）
+PASS foreign-group：顶层 insert id 指向非本 bundle group → foreign-group — ["foreign-group"]
+PASS selected-unknown：profile manifest 不可读 → reasons 含 selected-unknown — ["selected-unknown","no-user-ack"]
+SUMMARY pass=25 fail=0
+EXIT=0
