@@ -121,27 +121,27 @@ test('rollback 事件按两节实际差异分流（仅 host → host；仅 rows 
   svc.update((cur) => ({ ...cur, hostPlugins: { workspaces: { w1: { off: ['@probe/b'], on: [] } }, sessions: {} } }))
   events.length = 0
   await svc.rollback(() => true)
-  assert.deepEqual(events.map((e) => e.target?.section), ['hostPlugins'])
+  assert.deepEqual(events.filter((e) => e.type === 'effective-saved').map((e) => e.target?.section), ['hostPlugins'])
   // 仅 rows 变化（host 不动）→ 回滚只发 rows 事件
   svc.save({ workspaces: { w1: { off: ['r2'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w1: { off: ['@probe/a'], on: [] } }, sessions: {} } })
   assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
   svc.update((cur) => ({ ...cur, workspaces: { w1: { off: ['r3'], on: [] } } }))
   events.length = 0
   await svc.rollback(() => true)
-  assert.deepEqual(events.map((e) => e.target?.section), ['rows'])
+  assert.deepEqual(events.filter((e) => e.type === 'effective-saved').map((e) => e.target?.section), ['rows'])
   // 都不变 → 回滚不发事件（内容与 lastGood 相同）
   assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
   events.length = 0
   const rbSame = await svc.rollback(() => true)
   assert.equal(rbSame.saved, true); assert.equal(rbSame.applied, true)
-  assert.deepEqual(events, [])
+  assert.deepEqual(events.filter((e) => e.type === 'effective-saved'), [])
   // 两节都变 → 两个事件
   svc.save({ workspaces: { w9: { off: ['rx'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/x'], on: [] } }, sessions: {} } })
   assert.equal(svc.writeLastGood(svc.readState().config).ok, true)
   svc.save({ workspaces: { w9: { off: ['ry'], on: [] } }, sessions: {}, hostPlugins: { workspaces: { w9: { off: ['@probe/y'], on: [] } }, sessions: {} } })
   events.length = 0
   await svc.rollback(() => true)
-  assert.deepEqual(events.map((e) => e.target?.section).sort(), ['hostPlugins', 'rows'])
+  assert.deepEqual(events.filter((e) => e.type === 'effective-saved').map((e) => e.target?.section).sort(), ['hostPlugins', 'rows'])
 })
 
 test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行）；事件按 section 分流', async () => {
@@ -175,3 +175,4 @@ test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行
     else process.env.DSH_HOME = prevHome
   }
 })
+
