@@ -30,6 +30,15 @@
 
 > 本仓库 **不包含** `host-patch/original/`、`original-extra/`、`patched/`、`node_modules/`（均为本机安装版 DSH 快照或依赖，`.gitignore` 排除）；本地需用 `stage.mjs`/`make-patches.mjs` 从已安装 DSH 重新生成。
 
+## DSH 本体升级后（重基）
+
+- 只更新插件（不改 DSH 安装）→ **不用**重基/重打补丁，重启 DSH（client 刷新）即可。
+- **DSH 升级/重装**会覆盖 `resources/app/dsh`（新原件，补丁丢失；可能重新出现 `app.asar`）→ 关 DSH 后跑 `after-dsh-upgrade.cmd`（或手动）：
+  1. `node host-patch/rebase.mjs`（dry-run）：逐文件分类 `same`（未变）/ `patched-kept`（安装目录仍是旧补丁 → 用归档的旧 original 作基底）/ `NEW-SOURCE`（新版本源码）；无 NEW-SOURCE 则不重基。
+  2. `node host-patch/rebase.mjs --apply`：归档旧 `original/patched/manifest/deployed-previous` 到 `host-patch/archive/<时间戳>/` → 用新原件重写 `original/` 与 `manifest.json` → 清空 `patched/` → 自动跑 `make-patches`（新源码改了锚点会 `make-patches FAILED: pattern not found: …` 停下，先修 `make-patches.mjs`）→ 重置 `deployed-previous.json`（`patched-kept` 的旧 patched hash 作为迁移白名单）。
+  3. `node host-patch/apply.mjs`（dry-run）→ `node host-patch/apply.mjs --apply` → 重启 DSH。
+- 升级若重新出现 `app.asar`：按 `host-patch/deploy.mjs` / 首次部署流程把 `app.asar` 改名解包（详见 `host-patch/deploy.mjs`）。
+
 ## 已知边界
 
 - 只覆盖模型可见四类（工具/命令/提示与上下文注入/技能）；**不做**会话事件监听类插件、客户端 UI 入口（侧栏卡片等）的作用域屏蔽；不卸载插件、不改写历史
