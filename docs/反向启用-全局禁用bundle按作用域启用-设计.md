@@ -157,10 +157,18 @@
 - **E. E2E（部署后）**：真实 bundle 临时加 allowlist+`dsh.scopeSafe:true` → 面板 scopable → 当前会话 on 生效（`ayu_capability` 工具仅本会话可见）→ 设置库存不显示启用、卡片未启用 → off 卸载 → 带 on removeBundle 自动 drop+移除；`@local/dsh-scope-switch` alias selected off/on 回归；`/state` 字段核对；恢复 config。
 - **F. 回归**：四探针（8/5/16/13/8）+ 33 单测 + apply/restore dry-run + rebase dry 全绿。
 
-## 10. 待审（v8）
+## 10. 实施核对点（复审通过所附，实施时处理）
+
+1. **SSE 围栏归属**：实测 `ctx.connection.requestRejection(req)` 来自 `connection` 服务（dsh-plugin-manager inject `['webServer','connection',…]`）；`webServer.register` 只接 `(req,res)`。插件 client/host 侧需 `inject` 加 `'connection'`；无 `connection` 时回退 Origin/Host/Accept 自检。
+2. **围栏状态码**：`requestRejection` 返回 `401|403|undefined`（非固定 403）；按返回值原样回写状态，测试覆盖 401 与 403 两种。
+3. **rollback 差异 section**：`deferEmit` 提交结果需带出差异 section（`rows`/`hostPlugins`/`both`/`none`），供 service `rollback` wrapper 在 `withHostOpLock` 内补发 `effective-saved` 与 `provisional-changed`；不能沿用当前只回 `{version}` 的形状。
+4. **epoch 注入 emit**：`epoch` 由 service 生成后注入 config store 的 emit 选项（每个 `#emitSaved` 事件附 epoch），或由 service 统一补 epoch 后再 emit；避免事件缺 epoch 导致客户端游标失效。
+
+## 11. 待审（v8）
 
 1. 3 必改 + 2 实施缺口是否闭合（deny 去 include: 前缀 / epoch 重置游标 / deferEmit+pendingHostSave 原子序 + /state 等 pendingHostSave / SSE 同源围栏 / stage+rebase FILES 同步与次序）。
 2. deny 静态规则（bundleKey/packageName/raw 行 name 的 barePackageName ∈ self/protected；无 include 前缀、无运行时 ownerEntryId）是否充分（`protectsManager` 的 include:${row.id} 由 name∈PROTECTED 覆盖）。
 3. `/state` await `pendingHostSave` 的阻塞窗口（仅 host 保存+reconcile，不含 remove 的 pnpm）是否可接受；host 保存失败（400/409）不设 pendingHostSave；reconcile 抛错时 pending 释放且 lastRuntime 写 error。
 4. SSE 同源围栏 API 名称实现时核对（`connection.requestRejection` 或等价）；无则 Origin/Host/Accept 自检。
 5. 结论：通过（可实施 A→B→C1→C2→E→F）/ 仍需改（必改点）。
+
