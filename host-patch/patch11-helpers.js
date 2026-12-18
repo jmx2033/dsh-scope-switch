@@ -58,8 +58,11 @@ function hostScopeEntriesRaw(rows) {
   };
   for (const patch of rows) {
     if (patch === null || typeof patch !== "object" || Array.isArray(patch)) { opaque = true; continue; }
-    if (Array.isArray(patch.insert)) walk(patch.insert, void 0);
-    else if (typeof patch.id === "string") entries.push({ fullId: patch.id, name: void 0, group: false });
+    if (isJsExpr(patch.id) || isJsExpr(patch.insert) || isJsExpr(patch.name)) { opaque = true; continue; }
+    if (Array.isArray(patch.insert)) {
+      // {id, insert}：id 是目标 group 的 id（更早引入），插入行的 fullId 必须是 id:child
+      walk(patch.insert, typeof patch.id === "string" ? patch.id : void 0);
+    } else if (typeof patch.id === "string") entries.push({ fullId: patch.id, name: patch.name, group: false });
     else opaque = true;
   }
   return { entries, idless, opaque };

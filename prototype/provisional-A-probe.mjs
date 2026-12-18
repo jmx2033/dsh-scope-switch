@@ -88,6 +88,45 @@ const prov2 = hostScopeProvisionalPatches('dsh', ctx)
 check('scopeProvisionalPatches：selected 已含 → 不重复追加', JSON.stringify(prov2).includes('dsh-ok2') === false, JSON.stringify(prov2).slice(0, 120))
 
 
+
+// ===== ledger 二次复审必改：{id,insert} 嵌套 fullId + !!js opaque + warn 不加载 =====
+{
+  const { hostScopeBuildLedger, hostScopeEntriesRaw } = ab
+  // {id,insert} 的插入行 fullId 必须是 g:c（不是裸 c）
+  const nested = [{ id: 'g', insert: [{ id: 'c', name: 'x' }] }]
+  const ex = hostScopeEntriesRaw(nested)
+  check('entriesRaw：{id,insert} 生成 g:c fullId', ex.entries.some(e => e.fullId === 'g:c'), JSON.stringify(ex.entries))
+  // 前置层已有 g:c → 候选同 id 冲突 foreign-id
+  write(path.join(prof, 'cordis.patch.yml'), '- id: g\n  insert:\n    - id: c\n      name: dsh-prior\n')
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'desktop', dsh: { profile: { bundles: [] } } }))
+  const ledN = hostScopeBuildLedger('dsh', ctx)
+  check('ledger：前置嵌套 g:c 进入 ledger', ledN.ids.has('g:c'), JSON.stringify([...ledN.ids]))
+  // 候选 patch 也是 {id:g2, insert:[{id:c}]} → 生成 g2:c，不与 g:c 冲突（验证前缀不误报）
+  makeBundle('@probe/nest', 'dsh-nest', '- insert:\n    - id: g2\n      group: true\n      config:\n        - id: c\n          name: dsh-nest\n', { scopeSafe: true })
+  write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/nest'] }))
+  const cN = hostScopeBundleCandidate('dsh', ctx, '@probe/nest', ledN)
+  check('候选嵌套 {id:g2,insert:[c]} → 生成 g2:c 不与前置 g:c 冲突', cN.eligible === true, JSON.stringify(cN.reasons))
+  // 候选与前置同 g:c → foreign-id
+  makeBundle('@probe/nest2', 'dsh-nest2', '- insert:\n    - id: g\n      group: true\n      config:\n        - id: c\n          name: dsh-nest2\n', { scopeSafe: true })
+  write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/nest2'] }))
+  const cN2 = hostScopeBundleCandidate('dsh', ctx, '@probe/nest2', ledN)
+  check('候选 {id:g,insert:[c]} 与前置 g:c 冲突 → foreign-id', cN2.eligible === false && cN2.reasons.includes('foreign-id'), JSON.stringify(cN2.reasons))
+  // !!js 前置层 → opaque → 候选 prior-opaque
+  write(path.join(prof, 'cordis.patch.yml'), '- insert:\n    - id: x\n      name: !!js "1+1"\n')
+  const ledO = hostScopeBuildLedger('dsh', ctx)
+  check('ledger：前置 !!js → opaque=true', ledO.opaque === true, JSON.stringify({ idless: ledO.idless, opaque: ledO.opaque }))
+  const cO = hostScopeBundleCandidate('dsh', ctx, '@probe/nest', ledO)
+  check('候选：前置 opaque → prior-opaque fail-closed', cO.eligible === false && cO.reasons.includes('prior-opaque'), JSON.stringify(cO.reasons))
+  // selectedUnknown：scopeProvisionalPatches 应 warn 且不加载（捕获 stderr）
+  write(path.join(prof, 'cordis.patch.yml'), '')
+  const badCtx = { ...ctx, dir: path.join(T, 'missing-prof') }
+  const origErr = process.stderr.write
+  let warned = ''
+  process.stderr.write = (s) => { warned += String(s); return true }
+  let provSu
+  try { provSu = hostScopeProvisionalPatches('dsh', badCtx) } finally { process.stderr.write = origErr }
+  check('scopeProvisionalPatches：selectedUnknown → warn 输出且不加载 provisional', warned.includes('selected-unknown') && Array.isArray(provSu) && provSu.length === 0, 'warned=' + warned.slice(0, 80))
+}
 // ===== ledger 用例（复审必改） =====
 {
   const { hostScopeBuildLedger, hostScopeEntriesRaw } = ab
@@ -135,6 +174,7 @@ check('scopeProvisionalPatches：selected 已含 → 不重复追加', JSON.stri
 fs.rmSync(T, { recursive: true, force: true })
 console.log(`SUMMARY pass=${pass} fail=${fail}`)
 process.exitCode = fail ? 1 : 0
+
 
 
 
