@@ -108,7 +108,7 @@ test('B4: SSE /events 输出 hello 且同源围栏返回 401/403', async () => {
   const h = createHttpHandler(svc)
   const mkRes = () => { const r = new EventEmitter(); r.statusCode = 200; r.headers = {}; r.chunks = []; r.setHeader = (k, v) => { r.headers[k] = v }; r.write = (s) => { r.chunks.push(s) }; r.end = (s) => { if (s) r.chunks.push(s) }; return r }
   // 通过围栏
-  const req1 = new EventEmitter(); req1.method = 'GET'; req1.url = '/plugins/dsh-scope-switch/events'; req1.bad = false
+  const req1 = new EventEmitter(); req1.method = 'GET'; req1.url = '/plugins/dsh-scope-switch/events'; req1.bad = false; req1.headers = { host: 'localhost:1234', accept: 'text/event-stream' }
   const res1 = mkRes()
   await h(req1, res1)
   assert.equal(res1.statusCode, 200)
@@ -116,7 +116,7 @@ test('B4: SSE /events 输出 hello 且同源围栏返回 401/403', async () => {
   assert.ok(res1.chunks.some((c) => c.includes('"type":"hello"') && c.includes('"epoch":"' + svc.epoch + '"')))
   req1.emit('close')
   // 围栏拒绝
-  const req2 = new EventEmitter(); req2.method = 'GET'; req2.url = '/plugins/dsh-scope-switch/events'; req2.bad = true
+  const req2 = new EventEmitter(); req2.method = 'GET'; req2.url = '/plugins/dsh-scope-switch/events'; req2.bad = true; req2.headers = { host: 'localhost:1234', accept: 'text/event-stream' }
   const res2 = mkRes()
   await h(req2, res2)
   assert.equal(res2.statusCode, 401)
@@ -141,6 +141,7 @@ test('B4: dropBundleEverywhere 从所有层删除 name 并写 hostPlugins', asyn
   assert.deepEqual(hp.sessions.s1.on, [])
   assert.deepEqual(hp.workspaces.w1.on, ['@local/y'])
 })
+
 
 
 
