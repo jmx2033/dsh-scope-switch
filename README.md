@@ -1,47 +1,212 @@
 # dsh-scope-switch
 
-按**工作区** / 单条**会话**开关：
+在 **DeepSeek Harness (DSH)** 里按**工作区**或单条**会话**开关插件能力：
 
-1. **host 插件（设置→插件「已安装」的 bundle）** —— 关闭后该工作区/会话里它的**工具、命令、系统提示/上下文注入、技能**不生效，其它工作区/会话照常；
-2. **会话预设行**（preset 组合内部行，原有能力，保留为面板第二分节）。
+1. **插件（已安装的 host 插件 / bundle）**：关掉后，在该工作区/会话里它的 **工具、命令、系统提示与上下文注入、技能** 都不生效；其它工作区/会话照常。
+2. **会话预设行**（preset 组合内部行）：原有的按作用域开关 preset 行的能力，保留为面板第二节。
 
-入口：工作区/会话三点菜单各一项「插件开关…」（`contextMenu.icon` 自绘 SVG 图标）。
+入口：**工作区**和**会话**的「⋯」三点菜单 →「插件开关…」（带自绘 SVG 图标）。
 
-## 结构
+---
 
-- `lib/client.js`：两节面板（`插件（已安装）` + `会话预设行`），各自三态（继承 / 覆盖开 / 覆盖关）与独立保存；自绘 SVG
-- `lib/index.js`：服务名 `scopeSwitch`；`GET /plugins/dsh-scope-switch/state`（返回 `rows…` 与 `host:{rows,layer,inheritedOff,effectiveOff}`）、`POST …/apply`（`{kind,id,off,on,section:'rows'|'hostPlugins'}`）
-  - `hostOffForSession(sessionId)`：host 层 off 集合（session > workspace）
-  - `listHostPlugins()`：`pluginManager.listBundles()` 的已安装 bundle 行
-  - host 保存只发 `host-plugins/effective-saved`；rows 保存发 `agent-preset/effective-saved`
-- `lib/config.js`：`<DSH_HOME>/plugin-scope/config.json`（三块 `workspaces/sessions/hostPlugins`、`version.hwm`、`config.lastgood.json`、`config.lock` 原子写；回滚恢复三块并按差异发事件）
-- `lib/policy.js`：`resolveOffRows`（会话>工作区>基础）、`resolveHostOff`（会话>工作区）、`variantSignature`、`workspaceIdForCwd`
-- 测试：`node --test --test-isolation=none test/policy.test.mjs test/scope-config.test.mjs test/scope-switch-service.test.mjs test/host-plugins.test.mjs`（33 项）
+## 目录
 
-## 宿主补丁（`host-patch/`，需写入安装版 `resources/app/dsh/.../@deepseek-ai/*/lib/index.js`）
+- [界面怎么用](#界面怎么用)
+- [三态按钮是什么意思](#三态按钮是什么意思)
+- [生效范围与边界](#生效范围与边界)
+- [配置与存储](#配置与存储)
+- [HTTP 接口与服务](#http-接口与服务)
+- [安装 / 部署](#安装--部署)
+- [更新](#更新)
+- [开发与测试](#开发与测试)
+- [排错](#排错)
+- [仓库说明](#仓库说明)
 
-`dsh-scope`（多 key view）、`dsh-agent-preset-registry`（variant generation/applied/epoch/lease）、`dsh-api-session-controller`、`dsh-subagent`、`dsh-tools`、`dsh-system-prompt`、`dsh-skill`、`dsh-commands`：
+---
 
-- owner（注册来源插件 package）记录：`barePackageName(this.ctx.fiber.entry.options.name)`（可沿 `fiber.parent.fiber` 上溯、带 seen 防环）；`sessionIdOfScope` 支持 agent/session、冷 lease `{sessionId}`、数组 key
-- 过滤：tools（`view` 逐层先过滤 winner 再合并；restriction 记 owner，校验用未过滤全集；`admits(name,off)`）、commands（`view` 过滤）、system-prompt（section/context/variable/tools/suppressor + merge 前过滤 + `assemble` waterfall listener 跳过 + `refreshContext` 旧 accepted 处置）、skill（`listLayerCandidates` 调 provider 前过滤 + cache key 含 off 哈希）
-- 流程：`host-patch/stage.mjs`（一次性初始化 original/manifest；重跑只校验，不一致 REFUSED exit 2）→ `host-patch/make-patches.mjs`（生成 `patched/`）→ `host-patch/apply.mjs`（默认 dry-run；`--apply` 两阶段：先全部备份非原件目标 → 再写；失败 exit 3/4）→ 关闭 DSH 后执行 → 重启
-- 迁移白名单：`host-patch/deployed-previous.json`（上一轮已部署旧补丁 hash；命中则先备份当前文件到 `backups/`）
-- 隔离探针：`prototype/host-mask-{premise,services,commands,tools,prompt,skill}-probe.mjs`（真实 cordis + Loader + mock scopeSwitch；输出 `*-output.txt`）
+## 界面怎么用
 
-> 本仓库 **不包含** `host-patch/original/`、`original-extra/`、`patched/`、`node_modules/`（均为本机安装版 DSH 快照或依赖，`.gitignore` 排除）；本地需用 `stage.mjs`/`make-patches.mjs` 从已安装 DSH 重新生成。
+点「⋯」→「插件开关…」打开面板（工作区面板 / 本会话面板）。面板两节，**各自有「保存」按钮**：
 
-## DSH 本体升级后（重基）
+| 分节 | 列什么 | 关掉后的效果 |
+|---|---|---|
+| **插件（已安装）** | 设置→插件里「已安装」的 bundle（`pluginManager.listBundles()`；如 `@local/dsh-blog-material`、`dsh-whale-widget`、`@local/dsh-chthink`…） | 该工作区/会话内此插件的工具 / 命令 / 提示与上下文注入 / 技能不生效 |
+| **会话预设行** | 当前（默认）preset 的 `compositionInventory` 行（如 `tool-bash`、`compaction` 等） | 该工作区/会话里这行（由它组成的能力）按原有 preset-variant 机制不生效 |
 
-- 只更新插件（不改 DSH 安装）→ **不用**重基/重打补丁，重启 DSH（client 刷新）即可。
-- **DSH 升级/重装**会覆盖 `resources/app/dsh`（新原件，补丁丢失；可能重新出现 `app.asar`）→ 关 DSH 后跑 `after-dsh-upgrade.cmd`（或手动）：
-  1. `node host-patch/rebase.mjs`（dry-run）：逐文件分类 `same`（未变）/ `patched-kept`（安装目录仍是旧补丁 → 用归档的旧 original 作基底）/ `NEW-SOURCE`（新版本源码）；无 NEW-SOURCE 则不重基。
-  2. `node host-patch/rebase.mjs --apply`：归档旧 `original/patched/manifest/deployed-previous` 到 `host-patch/archive/<时间戳>/` → 用新原件重写 `original/` 与 `manifest.json` → 清空 `patched/` → 自动跑 `make-patches`（新源码改了锚点会 `make-patches FAILED: pattern not found: …` 停下，先修 `make-patches.mjs`）→ 重置 `deployed-previous.json`（`patched-kept` 的旧 patched hash 作为迁移白名单）。
-  3. `node host-patch/apply.mjs`（dry-run）→ `node host-patch/apply.mjs --apply` → 重启 DSH。
-- 升级若重新出现 `app.asar`：按 `host-patch/deploy.mjs` / 首次部署流程把 `app.asar` 改名解包（详见 `host-patch/deploy.mjs`）。
+- 每行一个三态按钮，点击循环 `继承 → 覆盖·开 → 覆盖·关 → 继承`；**只有点「保存」才写入**，只保存所属那一节，不影响另一节。
+- 每行右侧灰字是 id（host 插件行即 package 名）。
+- 行不可改的情况：
+  - host 插件行：该 bundle 在全局未启用/未加载 → 显示 **不可用**（本插件不能把全局没启用的插件载入）；
+  - preset 行：属于「基础禁用」（`baseDisabled`）→ 显示 **基础禁用**（只能改非基础行）。
+- 打开面板时读 `GET /state`；保存调 `POST /apply`（带 `section`）。
 
-## 已知边界
+## 三态按钮是什么意思
 
-- 只覆盖模型可见四类（工具/命令/提示与上下文注入/技能）；**不做**会话事件监听类插件、客户端 UI 入口（侧栏卡片等）的作用域屏蔽；不卸载插件、不改写历史
-- 生效范围：保存后下一次 `tools.resolve` / `assemble` / `list/find` / skill `collect`；已执行调用、已接受 assembly/toolSet、历史内容不追溯
-- 身份映射：`owner` 键 = package 名（`barePackageName(entry.options.name)`）；非包名 entry（相对路径/file URL）→ unmapped 不归属、不猜；bundle 插入非本包名 entry 的漏控在探针中暴露
-- 部署：需先关闭 DSH（运行中的进程锁文件）；解包目录加载（`app.asar` 已改名为 `app.asar.bak-scope-*`）；`rollback.mjs` 回滚部署
+三态表示「**本范围有没有自己对这一条设规则**」：
+
+| 按钮 | 含义（以本会话面板为例） |
+|---|---|
+| **继承·开** | 本会话没有自己设规则，跟随上级；上级结果是开 → 当前生效 |
+| **继承·关** | 本会话没有自己设规则，但上级（如工作区）关了它 → 当前被屏蔽 |
+| **覆盖·关** | 本会话**明确关掉**它（不管工作区开不开） |
+| **覆盖·开** | 本会话**明确开启**它（即使工作区关了，也在本会话恢复） |
+
+优先级：**会话 > 工作区 > 默认**。
+
+- host 插件节：默认全开；工作区可「关掉」；某个会话可再「覆盖·开」撤销（会话例外），或自己「覆盖·关」。
+- preset 行节：还有一层 `baseDisabled`（基础禁用，不可覆盖）——合并规则见 `lib/policy.js resolveOffRows`。
+- 例：工作区面板把 `@local/dsh-blog-material` 置 `覆盖·关` → 该工作区会话继承到 `继承·关`；在某会话面板把它置 `覆盖·开` → 只该会话恢复。
+
+## 生效范围与边界
+
+**会屏蔽的（模型可见四类）**
+- 工具：`dsh-tools`（`view/definitions/executable/toolSet`；含同层/祖先层的同名回溯、restriction 校验不因 off 变 unknown）
+- 命令：`dsh-commands`（`list/find/execute` → `view`）
+- 系统提示 / 上下文注入：`dsh-system-prompt`（section / context / variable / tool providers / `suppressRuntimeContext`；`system-prompt/assemble` waterfall listener；`refreshContext` 旧 accepted 条目）
+- 技能：`dsh-skill`（provider `list/get` 调用前过滤、runtime skill、缓存 key 含 off 哈希）
+
+**不会屏蔽的（已明确不做）**
+- 会话事件监听类插件（如 `time-feeling` 这种每轮触发/注入的全局事件 listener）；
+- 客户端 UI 入口（侧栏卡片、会话视图格子、面板按钮等）；
+- 不卸载插件、不改写会话历史内容。
+
+**生效时机**：保存后下一次 `tools.resolve`（下个 step）/ `assemble` / `list|find` / skill `collect` 生效；**已进入执行的调用、已接受的 assembly/toolSet、已写入历史**不追溯。
+**owner 识别**：注册来源插件 = `barePackageName(ctx.fiber.entry.options.name)`（沿 `fiber.parent.fiber` 上溯、seen 防环）；非包名 entry（相对路径/file URL）→ 不归属任何 package（不会被关，不猜）；bundle 插入了非本包名 entry 的漏控见 `prototype/` 探针说明。
+
+## 配置与存储
+
+`<DSH_HOME>/plugin-scope/config.json`（DSH_HOME 默认 `~/.dsh`）：
+
+```json
+{
+  "workspaces": { "<workspaceId>": { "off": ["<rowId>"], "on": [] } },
+  "sessions":   { "<sessionId>":   { "off": [], "on": ["<rowId>"] } },
+  "hostPlugins": {
+    "workspaces": { "<workspaceId>": { "off": ["@local/dsh-blog-material"], "on": [] } },
+    "sessions":   { "<sessionId>":   { "off": [], "on": [] } }
+  },
+  "version": 11,
+  "updatedAt": "..."
+}
+```
+
+- `workspaces/sessions` = **preset 行**层；`hostPlugins.workspaces/sessions` = **host 插件**层（package 名）。`off` 关、`on` 开（`on` 撤销 `off`；同一行同时出现时以 `on` 为准，写入时规范化）。
+- 旧文件缺 `hostPlugins` 视作空（向后兼容）。
+- 其它文件：`config.lastgood.json`（三块快照，回滚用；旧快照缺 host 按空）、`config.lock`、`version.hwm`。写入原子（tmp→fsync→rename）+ 锁内读改写；保存失败/回滚按 `step` 返回错误码。
+- 回滚（`rollback`）恢复**整份三块**并按两节实际差异发事件（rows 变 → `agent-preset/effective-saved`；host 变 → `host-plugins/effective-saved`；都变 → 两个；都不变不发）。
+
+## HTTP 接口与服务
+
+- 服务：`ctx.provide('scopeSwitch', svc)`，含 `hostOffForSession(sessionId) → string[]`、`listHostPlugins()`、`listRows()`、`resolve(...)`、`save/update/writeLastGood/rollback`、`workspaceIdOfSession(sessionId)`。
+- `GET /plugins/dsh-scope-switch/state?kind=workspace&workspaceId=<id>` 或 `?kind=session&sessionId=<id>[&workspaceId=<id>]` → 200：
+
+```json
+{
+  "version": 11,
+  "rows": [ { "id": "…", "label": "…", "enabled": true } ],
+  "baseDisabled": ["tool-bash", "…"],
+  "layer": { "off": [], "on": [] },
+  "inherited": { "off": [] },
+  "effectiveOff": [],
+  "host": {
+    "rows": [ { "id": "@local/dsh-blog-material", "label": "@local/dsh-blog-material", "enabled": true, "installed": true } ],
+    "layer": { "off": [], "on": [] },
+    "inheritedOff": [],
+    "effectiveOff": []
+  },
+  "warnings": []
+}
+```
+
+- `POST /plugins/dsh-scope-switch/apply` body：
+  `{ "kind": "workspace" | "session", "id": "<id>", "section": "rows" | "hostPlugins", "off": [...], "on": [...] }`
+  - `section` 缺省 `rows`；`hostPlugins` 只改 host 层（不动 rows 层），`rows` 只改 rows 层（保留 host 层）；非法 section → 400。
+  - 成功 `{ "saved": true, "version": N }`；失败按 `step` 映射（`lock/corrupt/… → 409/400` 等）。
+- 事件：preset 行保存 → `agent-preset/effective-saved`（驱动 registry 刷新）；host 保存 → `host-plugins/effective-saved`（**不触发** preset recompose）。
+
+## 安装 / 部署
+
+依赖 **宿主补丁**（修改 DSH 安装目录下 `resources/app/dsh/node_modules/@deepseek-ai/*/lib/index.js`，共 8 个文件）+ 本插件（profile 依赖 + `@local/dsh-scope-switch` link）。
+
+**首次部署**（需要先**关闭 DSH**）：
+
+1. 把安装目录 `resources/app.asar` 改名为 `app.asar.bak-scope-<日期>`（让 Electron 改加载解包 `resources/app`）；或用 `host-patch/deploy.mjs --apply`（会改 profile deps/link、跑 `apply.mjs`、改名 asar）。
+2. 生成补丁：`node host-patch/stage.mjs`（从安装目录抓原件到 `original/` + `manifest.json`；一次性初始化，重跑只校验，不一致 REFUSED）→ `node host-patch/make-patches.mjs`（生成 `patched/`）。
+3. 写入宿主：`node host-patch/apply.mjs` 先 dry-run 核对 → `node host-patch/apply.mjs --apply`（**两阶段**：先把非 original 的当前目标全部备份到 `host-patch/backups/pre-apply-<ts>/`，全部成功后才写目标；备份失败 exit 3 且一个目标都没写，写失败 exit 4）。
+   - 也可双击 `apply-patch.cmd`（等价 `--apply` + pause）。
+4. 重启 DSH。
+
+- 预检：当前文件哈希必须 ∈ { `manifest.json` 原件, `patched/` 现补丁, `deployed-previous.json` 里上一轮旧补丁 }；否则 `STALE-REFUSED` **exit 2、零写入**（升级后旧补丁被换 → 用 `rebase.mjs`，见下）。
+- 回滚：`node host-patch/apply.mjs --restore --apply`（同样两阶段备份；当前哈希未知 → STALE-REFUSED）；或 `host-patch/rollback.mjs`（`rollback.cmd`）恢复部署（profile/链接/asar 名）。
+- `original/` 是回滚/校验的基线，不要手改；被换过用 `host-patch/archive/<ts>/` 或 `app.asar.bak-*` 找回（见 `recover-originals.mjs`）。
+
+## 更新
+
+| 场景 | 要做什么 |
+|---|---|
+| 只更新本插件（`lib/` 改动） | **不用**重打宿主补丁；改 `lib/` 后重启 DSH（client 部分刷新窗口）；profile 已 link 到本目录 |
+| 市场安装/更新其它插件 | **不用**；新 bundle 自动出现在「插件（已安装）」 |
+| **DSH 本体升级 / 重装**（`resources/app` 被覆盖、`app.asar` 可能回来） | 关 DSH → `after-dsh-upgrade.cmd` 或手动：`rebase.mjs`（dry-run 分类 `same` / `patched-kept` / `NEW-SOURCE`；无 NEW-SOURCE 不重基）→ `rebase.mjs --apply`（归档旧快照到 `archive/<ts>/`、按新原件重写 `original/`+manifest、重跑 `make-patches`；源码改了锚点会 `make-patches FAILED: pattern not found: …` 停下，需修 `make-patches.mjs`）→ `apply.mjs`（dry-run）→ `apply.mjs --apply` → 重启 DSH |
+
+## 开发与测试
+
+```powershell
+cd D:\dsh-plugins\dsh-scope-switch
+# 插件单测（33 项；无需 DSH 运行；只在临时目录写，不动真实配置）
+node --test --test-isolation=none test/policy.test.mjs test/scope-config.test.mjs test/scope-switch-service.test.mjs test/host-plugins.test.mjs
+
+# 宿主补丁探针（真实 cordis/Loader + 临时 @probe/plugin-a|b + mock scopeSwitch；隔离）
+node prototype/host-mask-premise-probe.mjs     # 8: owner 经 ctx.fiber.entry 可取（派生的 this.ctx）
+node prototype/host-mask-services-probe.mjs    # 8: 四个真实服务可在隔离 root 装载
+node prototype/host-mask-commands-probe.mjs    # 5: commands owner/off 过滤
+node prototype/host-mask-tools-probe.mjs       # 16: tools 过滤/restriction/多 key/祖先回落/toolOrder
+node prototype/host-mask-prompt-probe.mjs      # 13: section/context/variable/tools/suppressor/waterfall/refreshContext
+node prototype/host-mask-skill-probe.mjs       # 8: provider/runtime 过滤/同名回落/cache key
+
+node host-patch/verify-tools.mjs   # 静态断言（其它 verify-*.mjs 为早期阶段验证）
+node host-patch/apply.mjs          # dry-run（不写文件）
+```
+
+**目录**
+
+- `lib/`：`index.js`（服务+HTTP）、`client.js`（面板/菜单/SVG）、`config.js`（存储/锁/回滚）、`policy.js`（合并规则）
+- `test/`：policy / config / service / host
+- `prototype/`：探针源码与输出（`*-output.txt`）
+- `host-patch/`：`stage.mjs`、`make-patches.mjs`（Patch 1–10）、`apply.mjs`、`rebase.mjs`、`deploy.mjs`、`rollback.mjs`、`recover-originals.mjs`、`verify-*.mjs`、`manifest.json`、`deployed-previous.json`、`apply-patch.cmd`、`after-dsh-upgrade.cmd`、`deploy.cmd`、`rollback.cmd`、`evidence-standard.patch.yml`、`original-extra/`（参考用副本，不 patch）
+- `docs/`：设计/原型/审查文档（如 `宿主插件-作用域屏蔽-设计.md`、`宿主补丁-Registry-实施设计.md`）
+
+**宿主补丁清单**（`make-patches.mjs` 生成；`patched/` 与 `original/` 不入库，本地生成）
+
+| 包 | 补丁内容 |
+|---|---|
+| `dsh-scope` | `scopeChainOf/scopeTarget` 支持数组 key（多 key view） |
+| `dsh-agent-preset-registry` | effective variant generation / `applied` / epoch / lease；`acquireEffectiveScope` 的 `viewKey` 带 `sessionId`（冷目录 skills.list 可屏蔽）；`agent-preset/effective-saved` 刷新 |
+| `dsh-api-session-controller` | mount 传 session 上下文、`recordSelection`、冷读 `acquireEffectiveScope` |
+| `dsh-subagent` | 子代理组合传 ctxInfo、`recordSelection` |
+| `dsh-tools` | owner 记录；`view` 逐层先过滤 owner∈off 再合并；`admits(name,off)` 跳过被关 owner 的 restriction；`restrict` 校验用未过滤 `restrictableNames`；knownNames 未过滤 |
+| `dsh-system-prompt` | 5 个注册口记 owner；`assemble` merge 前过滤（sections/contexts/variables/toolProviders/suppressor）；`system-prompt/assemble` waterfall listener 按 owner 跳过；`refreshContext` 保留有效 fallback、仅无 fallback 时丢弃被关 accepted |
+| `dsh-skill` | `registerProvider/register` 记 owner；`collectCacheKey` 含 off 哈希；`listLayerCandidates` 调 provider `list/get` 前过滤（含 runtime） |
+| `dsh-commands` | `register` 记 owner；`view` 在 `layers.merge` 每层 pick 里先过滤 owner∈off |
+
+共享 helper（各补丁内嵌）：`hostPkgName`（= `barePackageName` 规则：`@s/p/x→@s/p`、`p/x→p`；`.`/`/`/`\`/`#`/含 `:`/内建 → undefined）、`hostOwnerOfCtx`（沿 `fiber.parent.fiber` 上溯 + `seen` 防环；无 package 名 → owner=undefined 不归属）、`sessionIdOfScope`（`scope.session.id`、`scope.sessionId`、数组递归）、`hostOffOf`（`ctx.get('scopeSwitch')?.hostOffForSession(sid)` → Set；无服务/无 sid → 不过滤）。
+
+> 诊断说明：`ownerEntryId` 字段与「无 owner 可诊断记录」**本轮未实现**（设计 §10 已标为降级项）；需要诊断时用 loader entries / `pluginInventory.list()` 离线对照。
+
+## 排错
+
+| 现象 | 处理 |
+|---|---|
+| `apply.mjs` → `STALE-REFUSED … current=… neither original nor patched` | 安装目录文件既不是 manifest 原件也不是现 patched（可能是 DSH 升级换了源 / 被别的补丁改过 / 旧补丁 hash 未登记）。**不要跳过校验**：DSH 升级 → 用 `rebase.mjs`；上一轮我方旧补丁 → 把该 hash 加进 `deployed-previous.json`（apply 会先备份再写） |
+| `apply.mjs --apply` → `exit 3` | 备份阶段失败：**还没有写任何目标**；修好（磁盘/权限）后重跑 |
+| `apply.mjs --apply` → `exit 4` | 阶段 2 写目标时失败：**可能已部分写入**（所有备份已在阶段 1 完成，在 `backups/pre-apply-<ts>/`）；先看输出与备份，不要当整体回滚；修好后重跑 apply（会识别已 patched 的文件不重写） |
+| `rebase.mjs --apply` → `make-patches FAILED: pattern not found: …` | DSH 升级改了被补丁的源码，锚点失效：按报错修 `host-patch/make-patches.mjs` 对应 `must()` 锚点，再 `node host-patch/make-patches.mjs`（此时未 apply） |
+| 面板「加载失败」/ 两节都失败 | `/state` 请求失败（看 DSH 的 webServer 是否注册了路由）；两节按钮已禁用，不会误保存 |
+| 面板没有新样式 | 客户端 JS 已改：刷新窗口；host 侧 lib 改动需重启 DSH |
+| 保存后不生效 | 生效在**下一次** resolve/assemble/collect（下个 step 或下轮）；同轮已 accepted 的不会追溯 |
+| 部署/还原 | 停止 DSH → `host-patch/rollback.cmd`（或 `rollback.mjs --apply`）；备份在 `host-patch/backups/…`、旧快照在 `host-patch/archive/…`、`app.asar.bak-scope-*` |
+
+## 仓库说明
+
+- 本仓库**不包含** `host-patch/original/`、`host-patch/original-extra/`、`host-patch/patched/`、`host-patch/backups*/`、`node_modules/`（本机安装版 DSH 快照/依赖，`.gitignore` 排除）；本地用 `stage.mjs` + `make-patches.mjs` 从已安装 DSH 生成。
+- 本次发布版本 **0.1.0**（tag `v0.1.0`）。
+- 设计/审查记录在 `docs/`；实现与验证证据在 `prototype/*-output.txt`、`host-patch/verify-*-output.txt`。
