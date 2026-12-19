@@ -262,3 +262,116 @@ const mustUnique = (s, old1, new1, label) => {
     'Patch11 exports')
   writePatched('dsh-app-boot/lib/index.js', s)
 }
+
+
+
+// ---------- Patch 12: dsh-plugin-manager（scopeCandidates / provisional 过滤 / removeBundle 前置） ----------
+{
+  let s = readOrig('dsh-plugin-manager/lib/index.js')
+  // 1) import app-boot scope helpers（mustUnique）
+  s = mustUnique(s,
+    'import { pluginEntryId, readPluginInventory } from "@deepseek-ai/dsh-host-plugin-inventory";',
+    'import { pluginEntryId, readPluginInventory } from "@deepseek-ai/dsh-host-plugin-inventory";\nimport { hostScopeBundleCandidate, hostScopeBuildLedger, hostScopeDeny } from "@deepseek-ai/dsh-app-boot";',
+    'Patch12 import app-boot helpers')
+  // 2) 构造里初始化缓存/removing（mustUnique）
+  s = mustUnique(s,
+    '\t\tthis.ownerEntryId = ctx.fiber.entry?.id;',
+    '\t\tthis.ownerEntryId = ctx.fiber.entry?.id;\n\t\t// dsh-scope-switch provisional 状态：缓存 + removing 集合（removeBundle 全事务覆盖）\n\t\tthis.scopeCache = new Map();\n\t\tthis.scopeRemoving = new Set();',
+    'Patch12 constructor state')
+  // 3) 插入 helper 方法（在 listPlugins 之前）
+  const HELPERS = [
+    '// ===== dsh-scope-switch provisional helpers (Patch 12) =====',
+    'scopeProfileContext() { return { dir: this.profile.dir, home: this.profile.home ?? this.ownerContext.get("profileContext")?.home ?? process.env.DSH_HOME, installAnchor: this.profile.installAnchor, patchPath: join(this.profile.dir, "cordis.patch.yml"), overlays: [] }; }',
+    'scopeOwners(bundleKey) {',
+    '  const ctx = this.scopeProfileContext();',
+    '  const key = String(bundleKey);',
+    '  const cached = this.scopeCache.get(key);',
+    '  if (cached !== void 0) return cached;',
+    '  const cand = hostScopeBundleCandidate("dsh", ctx, key);',
+    '  const out = { bundleKey: key, packageName: cand.packageName, entryIds: cand.entryIds ?? [], ownerKeys: cand.ownerKeys ?? [], eligible: cand.eligible };',
+    '  this.scopeCache.set(key, out);',
+    '  return out;',
+    '}',
+    'invalidateScopeCache() { this.scopeCache.clear(); }',
+    'scopeRemovingNow(name) { return this.scopeRemoving.has(name); }',
+    'async applicableBundles() {',
+    '  const all = await this.listBundles();\n  const list = Array.isArray(all) ? all : [];',
+    '  let selected = [];',
+    '  try { selected = readProfileManifest("dsh", this.profile.dir).dsh?.profile?.bundles ?? []; } catch {}',
+    '  const names = [...new Set([...selected, ...list.filter((b) => b && typeof b.name === "string" && (b.installed === true || b.availability === "installation")).map((b) => b.name)])];',
+    '  const ctx = this.scopeProfileContext();',
+    '  const ledger = hostScopeBuildLedger("dsh", ctx);',
+    '  return names.map((name) => { const cand = hostScopeBundleCandidate("dsh", ctx, name, ledger); return { bundleKey: name, selected: selected.includes(name), eligible: cand.eligible, reasons: cand.reasons, ownerKeys: cand.ownerKeys, entryIds: cand.entryIds }; });',
+    '}',
+    'async scopeCandidates() { return this.applicableBundles(); }',
+    '// 当前实际被预加载的 provisional bundle 的 entryId 集合（非 selected 且 scopeOwners.entryIds 命中 loader）',
+    'loadedProvisionalEntryIds() {',
+    '  const out = new Set();',
+    '  let selected = [];',
+    '  try { selected = readProfileManifest("dsh", this.profile.dir).dsh?.profile?.bundles ?? []; } catch {}',
+    '  const live = new Set([...this.ctx.loader.entries()].map((e) => e.id));',
+    '  for (const key of this.scopeCache.keys()) {',
+    '    if (selected.includes(key)) continue;',
+    '    const owners = this.scopeCache.get(key);',
+    '    for (const id of owners?.entryIds ?? []) if (live.has(id)) out.add(id);',
+    '  }',
+    '  return out;',
+    '}',
+    '// ===== end dsh-scope-switch provisional helpers =====',
+  ].join('\n')
+  s = mustUnique(s, '\t\tasync listPlugins() {', HELPERS + '\n\t\tasync listPlugins() {', 'Patch12 helpers before listPlugins')
+  // 4) listPlugins：过滤 provisional entries（用 loadedProvisionalEntryIds 的完整 entryId）
+  s = mustUnique(s,
+    '\t\t\treturn (await readPluginInventory(this.ctx)).entries.map((entry) => {',
+    '\t\t\tconst provisionalIds = this.loadedProvisionalEntryIds();\n\t\t\treturn (await readPluginInventory(this.ctx)).entries.filter((entry) => !provisionalIds.has(entry.entryId)).map((entry) => {',
+    'Patch12 listPlugins filter')
+  // 5) removeBundle：入口 removing + withHostOpLock + 强制 drop/reload（在 change 的 configure op 内，不嵌套 runExclusive）
+  s = mustUnique(s,
+    '\t\tremoveBundle(name) {\n\t\t\treturn this.change(async (result) => {',
+    [
+      '\t\tremoveBundle(name) {',
+      '\t\t\tthis.scopeRemoving.add(name);',
+      '\t\t\tconst finish = () => { this.scopeRemoving.delete(name); this.invalidateScopeCache(); };',
+      '\t\t\tconst scope = this.ownerContext.get("scopeSwitch");',
+      '\t\t\tconst wrapped = async () => {',
+      '\t\t\t\tconst result = await this.change(async (result) => {',
+    ].join('\n'),
+    'Patch12 removeBundle head')
+  // 5b) 在 configure op 开头插入 provisional drop + reload
+  s = mustUnique(s,
+    '\t\t\t\tif (!await this.configure(async () => {\n\t\t\t\t\tconst bundle = (await this.listBundles()).find((item) => item.name === name);',
+    [
+      '\t\t\t\tif (!await this.configure(async () => {',
+      '\t\t\t\t\t// provisional bundle（全局未启用但按 scope 临时加载）：先 drop config 并在同一 exclusive 内 reload 卸载',
+      '\t\t\t\t\tif (scope && typeof scope.dropBundleEverywhere === "function") {',
+      '\t\t\t\t\t\tlet selected = []; try { selected = readProfileManifest("dsh", this.profile.dir).dsh?.profile?.bundles ?? []; } catch {}',
+      '\t\t\t\t\t\tconst provisionalIds = this.loadedProvisionalEntryIds();\n\t\t\t\t\t\tconst ownIds = new Set(this.scopeOwners(name)?.entryIds ?? []);\n\t\t\t\t\t\tconst provisional = !selected.includes(name) && [...ownIds].some((id) => provisionalIds.has(id));',
+      '\t\t\t\t\t\tif (provisional) {',
+      '\t\t\t\t\t\t\tif (this.ownerContext.get("hmr") === void 0) throw new ManagementFailure("provisional-loaded");',
+      '\t\t\t\t\t\t\tconst drop = await scope.dropBundleEverywhere(name);',
+      '\t\t\t\t\t\t\tif (drop?.saved !== true) throw new Error("scopeSwitch.dropBundleEverywhere failed: " + String(drop?.error));',
+      '\t\t\t\t\t\t\tconst rel = await this.reload();',
+      '\t\t\t\t\t\t\tconst rr = rel?.restartReason ?? rel?.pending?.[0]?.reason;',
+      '\t\t\t\t\t\t\tif (rr !== void 0) throw new Error("scope provisional reload requires restart: " + rr);',
+      '\t\t\t\t\t\t}',
+      '\t\t\t\t\t}',
+      '\t\t\t\t\tconst bundle = (await this.listBundles()).find((item) => item.name === name);',
+    ].join('\n'),
+    'Patch12 removeBundle provisional drop')
+  // 5c) 包住 change 结尾（原 `}, {stage...})` 后接包裹收尾）
+  s = mustUnique(s,
+    '\t\t\t}, {\n\t\t\t\tstage: "remove",\n\t\t\t\ttarget: name\n\t\t\t}, "remove");\n\t\t}',
+    [
+      '\t\t\t\t}, {',
+      '\t\t\t\t\tstage: "remove",',
+      '\t\t\t\t\ttarget: name',
+      '\t\t\t\t}, "remove");',
+      '\t\t\t};',
+      '\t\t\tconst run = async () => { try { return await (typeof scope?.withHostOpLock === "function" ? scope.withHostOpLock(wrapped) : wrapped()); } finally { finish(); } };',
+      '\t\t\treturn run();',
+      '\t\t}',
+    ].join('\n'),
+    'Patch12 removeBundle tail')
+  writePatched('dsh-plugin-manager/lib/index.js', s)
+}
+
