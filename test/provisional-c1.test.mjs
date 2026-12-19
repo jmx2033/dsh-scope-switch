@@ -10,6 +10,9 @@ const mod = await import(pathToFileURL(path.resolve('host-patch/patched/dsh-plug
 const PM = mod.PluginManager || mod.default
 const P = PM.prototype
 
+
+const tmp = (prefix) => fs.mkdtempSync(path.join(process.env.TEMP || '/tmp', prefix))
+const write = (p, s) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s) }
 test('C1-1: Patch 12 结构（import/构造状态/helper/listPlugins/removeBundle 注入）', () => {
   assert.match(SRC, /import \{ hostScopeBundleCandidate, hostScopeBuildLedger, hostScopeDeny \} from "@deepseek-ai\/dsh-app-boot"/)
   assert.match(SRC, /this\.scopeCache = new Map\(\)/)
@@ -25,6 +28,8 @@ test('C1-2: 真实 scopeOwners 缓存 + drift 失效（prototype 方法）', () 
   const obj = {
     scopeCache: new Map(),
     scopeProfileContext: () => ({ dir: 'D:/nonexistent-prof', home: 'D:/home', installAnchor: 'D:/anchor' }),
+    readSelectedWithUnknown() { return P.readSelectedWithUnknown.call(this) },
+    profile: { dir: 'D:/nonexistent-prof' },
   }
   // scopeOwners 内部调 hostScopeBundleCandidate（真实 import 到 patched 模块作用域）→ 在假目录返回 unresolved，out 稳定
   const a = P.scopeOwners.call(obj, '@probe/x')
@@ -69,3 +74,48 @@ test('C1-5: 真实 scopeRemovingNow（prototype 方法）', () => {
   assert.equal(P.scopeRemovingNow.call(obj, 'x'), true)
   assert.equal(P.scopeRemovingNow.call(obj, 'y'), false)
 })
+test('C1-6: patch 文件变化（package.json 不变）→ scopeOwners stamp drift 失效', () => {
+  const root = tmp('c1-drift-')
+  const prof = path.join(root, 'prof'); const bund = path.join(root, 'install', 'node_modules', 'b')
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'p', dsh: { profile: { bundles: [] } } }))
+  write(path.join(root, 'install', 'package.json'), JSON.stringify({ name: 'anchor' }))
+  write(path.join(bund, 'package.json'), JSON.stringify({ name: 'b', main: 'i.js', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
+  write(path.join(bund, 'i.js'), 'export function apply(){}')
+  const patch = path.join(bund, 'cordis.patch.yml')
+  write(patch, '- insert:\n    - id: a\n      name: b\n')
+  const obj = {
+    scopeCache: new Map(), profile: { dir: prof },
+    scopeProfileContext: () => ({ dir: prof, home: path.join(root, 'home'), installAnchor: path.join(root, 'install', 'package.json') }),
+    readSelectedWithUnknown() { return P.readSelectedWithUnknown.call(this) },
+  }
+  const a = P.scopeOwners.call(obj, 'b')
+  const b = P.scopeOwners.call(obj, 'b')
+  assert.equal(a, b, '未变化时缓存命中')
+  // 只改 patch 文件（mtime 增大）
+  fs.writeFileSync(patch, '- insert:\n    - id: a\n      name: b\n    - id: c\n      name: b\n')
+  const st = fs.statSync(patch); fs.utimesSync(patch, st.atime, new Date(Date.now() + 5000))
+  const c = P.scopeOwners.call(obj, 'b')
+  assert.notEqual(c, a, 'patch 文件变化应使缓存失效（返回新对象）')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('C1-7: selected 结构错误（bundles 为字符串）→ unknown=true（fail-closed）', () => {
+  const root = tmp('c1-sel-')
+  write(path.join(root, 'package.json'), JSON.stringify({ name: 'p', dsh: { profile: { bundles: 'not-array' } } }))
+  const obj = { profile: { dir: root } }
+  assert.deepEqual(P.readSelectedWithUnknown.call(obj), { selected: [], unknown: true })
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('C1-8: cold-path ownIds-first（removeBundle 判定顺序：先 scopeOwners 后 loadedProvisionalEntryIds）', () => {
+  // 从源码静态确认顺序（行为级顺序由真实 removeBundle 集成测试覆盖，此处断言生成物文本顺序）
+  const m = SRC.match(/const ownIds = new Set\(this\.scopeOwners\(name\)\?\.entryIds \?\? \[\]\);\s*\n\s*const provisionalIds = this\.loadedProvisionalEntryIds\(\)/)
+  assert.ok(m, 'removeBundle 必须先 scopeOwners(name) 填缓存再取 provisionalIds')
+})
+
+test('C1-9: reload 后仍 loaded → provisional-still-loaded 中止（源码路径断言）', () => {
+  assert.match(SRC, /if \(\[\.\.\.ownIds\]\.some\(\(id\) => liveNow\.has\(id\)\)\) throw new ManagementFailure\("provisional-still-loaded"\)/)
+})
+
+
+
