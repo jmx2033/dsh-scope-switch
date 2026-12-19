@@ -1,4 +1,4 @@
-# 增量设计 v9：面板一键允许 bundle + 放宽作者声明（按复审 fcbd4e21 收敛；待审）
+# 增量设计 v10：面板一键允许 bundle + 放宽作者声明（按复审 7970dc9e 收敛；待审）
 
 > 基线：v7 已送审，复审判「先改」（唯一 R1）。v8 收敛 R1：§3 直接引用 §1 最终 HOME 解析（首源 null 但回退有效不算不可用），禁止另按首源 null 拒绝；补回退边界用例。措辞 nit：HTTP 错误码统一为「9 个（8+selected-unknown）」。其余 v7 契约不变。
 > 用户决定不变：面板一键写 allowlist = 用户 opt-in（非模型副作用自负），不再要求 `dsh.scopeSafe:true`。其它已通过契约不变。
@@ -94,7 +94,7 @@ else                                            → D 不可用（结构/平台/
 ## 6. 验证（阻塞清单）
 
 1. helper：无 scopeSafe+allowlist→eligible；结构/平台/兼容/`compat-error`+allowlist→拒且枚举不中断；坏 allowlist 限频；ENOENT 不告警。
-2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 九个错误码（8+selected-unknown）与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。**v7 新增强制用例**：`scopeCandidates` 抛错/返回 null → 归一层抛 `scope-candidates-unavailable` → /state D 降级行、/allow-bundle 400（空与非空候选都测）；**最终解析后的 HOME 缺失**（首源与回退都无效；候选空、候选非空两种都测）→ 同样结果；**首源 `scopeProfileContext()` 为 null 但回退 `profileContext.home` 有效** → 成功（空候选正常 `[]`、非空候选正常归一，断言不判不可用）；`ctx.get` 抛错 → 归一为不可用；selectedUnknown 与 no-user-ack 共存 → userAllowable=false、面板 D、HTTP 400 `selected-unknown`。
+2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 九个错误码（8+selected-unknown）与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。**v9 新增强制用例**：`scopeCandidates` 抛错/返回 null（无候选数组可供归类）→ 归一层抛 `scope-candidates-unavailable` → /state D 降级行、/allow-bundle 400；**最终解析 HOME 缺失**（首源与回退都无效）→ 归一层在调用 `scopeCandidates()` **之前**短路并抛 `scope-candidates-unavailable`（验证短路确实发生、未调用 scopeCandidates，且 /state D 降级行、/allow-bundle 400 结果一致）；**首源 `scopeProfileContext()` 为 null 但回退 `profileContext.home` 有效** → HOME 可用、正常调用 `scopeCandidates()`：空候选正常 `[]`、非空候选正常归一（断言不判不可用）；**正常空数组**（HOME 有效且 scopeCandidates 返回 `[]`）→ 归一层返回 `[]`（不抛、不降级）；`ctx.get` 抛错 → 归一为不可用；selectedUnknown 与 no-user-ack 共存 → userAllowable=false、面板 D、HTTP 400 `selected-unknown`。
 3. installed 冲突：§2 三处一致断言。
 4. client：§1 真值表四分支 + §4 四个精确序列（含事件刷新）。
 5. 缓存：allowlist 同长度替换 + 显式失效。
