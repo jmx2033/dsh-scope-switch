@@ -40,7 +40,7 @@ const obj = {
   ownerContext: { get: (n) => n === 'hmr' ? {} : (n === 'scopeSwitch' ? scope : undefined) },
   scopeCache: new Map(),
   scopeProfileContext: () => ({ dir: prof, home: path.join(T, 'home'), installAnchor: path.join(install, 'package.json') }),
-  readSelectedWithUnknown() { return { selected: [], unknown: false } },
+  readSelectedWithUnknown() { return P.readSelectedWithUnknown.call(this) },
   scopeOwners(k) { return P.scopeOwners.call(this, k) },
   loadedProvisionalEntryIds() { return P.loadedProvisionalEntryIds.call(this) },
   reload: async () => { order.push('reload'); const e = loader.entries().find((x) => x.id === 'prov-row'); if (e?.fiber) await e.fiber.dispose(); return { pending: [] } },
@@ -49,7 +49,8 @@ const obj = {
 const ownIds = new Set(P.scopeOwners.call(obj, '@probe/prov').entryIds)
 const provisionalIds = P.loadedProvisionalEntryIds.call(obj)
 const sel = P.readSelectedWithUnknown.call(obj)
-check('provisional 判定命中（ownIds∩provisionalIds）', provisional === true)
+const provisional = !sel.unknown && !sel.selected.includes('@probe/prov') && [...ownIds].some((id) => provisionalIds.has(id))
+check('provisional 判定命中（ownIds∩provisionalIds，且 selected 已知）', provisional === true, JSON.stringify({ sel, ownIds: [...ownIds], provisionalIds: [...provisionalIds] }))
 if (provisional) {
   const drop = await scope.dropBundleEverywhere('@probe/prov')
   check('drop 成功', drop.saved === true)
