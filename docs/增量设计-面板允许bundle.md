@@ -1,6 +1,6 @@
-# 增量设计 v7：面板一键允许 bundle + 放宽作者声明（按复审 aeff6e86 收敛；待审）
+# 增量设计 v8：面板一键允许 bundle + 放宽作者声明（按复审 94284a0b 收敛；待审）
 
-> 基线：v6 已送审，复审判「先改」。v7 收敛 2 项：① selectedUnknown 门禁统一（可与 no-user-ack 共存）；② 归一层 HOME 检查不依赖候选数组空否、异常/null 归一为 scope-candidates-unavailable。其余 v6 契约不变。
+> 基线：v7 已送审，复审判「先改」（唯一 R1）。v8 收敛 R1：§3 直接引用 §1 最终 HOME 解析（首源 null 但回退有效不算不可用），禁止另按首源 null 拒绝；补回退边界用例。措辞 nit：HTTP 错误码统一为「9 个（8+selected-unknown）」。其余 v7 契约不变。
 > 用户决定不变：面板一键写 allowlist = 用户 opt-in（非模型副作用自负），不再要求 `dsh.scopeSafe:true`。其它已通过契约不变。
 > 已核实事实：`dsh/lib/profile-boot-QhDEDXsF.js:301-315` 构造 `profileContext`（含 `home:resolveDshHome()`）并 `provide('profileContext', …)`；`profileContext.home` 确定可取。
 
@@ -67,11 +67,12 @@ else                                            → D 不可用（结构/平台/
   }
   ```
   - `scopeOwners/allBundleKeys/applicableBundles/scopeCandidates/loadedProvisionalEntryIds/removeBundle` 的 null guard 同 v5 §3（不抛、返回确定空/失败结果）——**不再有 throw/marker 两种约定**。
-- **区分「正常空清单」与「HOME 不可用」**：
-  - `svc.candidateRows()` 包装层：若 `pm.scopeCandidates()` 抛错/返回 null/返回空但 `pm.scopeProfileContext?.() === null` → **抛 `scope-candidates-unavailable`**（不是返回 []）；
-  - `/state` 的 `host.rows` 用 `await svc.candidateRows().catch(() => null)`：`null` → 生成**降级行** `[{ id:'__scope-candidates-unavailable__', label:'插件状态不可用', selected:false, installed:false, provisionalEligible:false, userAllowable:false, eligibleReasons:['scope-candidates-unavailable'] }]`，client 走 D（保留行身份、不显示空清单）；
-  - `/allow-bundle` 的 `candidateRows()` 抛错 → 400 `scope-candidates-unavailable`（v5 §2）。
-- 测试：mock ctx.get 抛错 → scopeProfileContext 返回 null、各调用点确定空；candidateRows 抛错 → /state 返回 D 降级行、/allow-bundle 400（不是空清单）。
+- **区分「正常空清单」与「HOME 不可用」**（以 §1 `candidateRows()` 的最终解析为唯一判定，禁止另按首源 null 值拒绝）：
+  - HOME 可用性**只用 §1 第 14 行解析出的最终 home**（`pm.scopeProfileContext?.()?.home` 缺失时回退到 `ctx.get('profileContext')?.home`）；首源 null 但回退 HOME 有效 → 视为 HOME 可用，正常继续，**不得**因首源 null 判不可用；
+  - 仅当 §1 最终 home 缺失/非 string → `candidateRows()` 抛 `scope-candidates-unavailable`；`ctx.get`/`scopeCandidates` 抛错或返回 null/非数组 → 同样抛；正常返回空数组 → 就是空清单（不抛）；
+  - `/state` 的 `host.rows` 用 `await svc.candidateRows().catch(() => null)`：`null`（抛错）→ 生成**降级行** `[{ id:'__scope-candidates-unavailable__', label:'插件状态不可用', selected:false, installed:false, provisionalEligible:false, userAllowable:false, eligibleReasons:['scope-candidates-unavailable'] }]`，client 走 D（保留行身份、不显示空清单）；`[]`（正常空清单）→ 如实展示空；
+  - `/allow-bundle` 的 `candidateRows()` 抛错 → 400 `scope-candidates-unavailable`（§2）。
+- 测试：① 首源 `scopeProfileContext()` 返回 null、但回退 HOME 有效 → 空候选正常 `[]`、非空候选正常归一（不判不可用）；② 最终 HOME 缺失（首源与回退都无效）→ 抛 → /state D 降级行、/allow-bundle 400；③ ctx.get 抛错 → 不可用；④ 候选取 null/非数组 → 不可用。
 
 ## 4. 两节重绘与保存回写（复审④）
 
@@ -93,7 +94,7 @@ else                                            → D 不可用（结构/平台/
 ## 6. 验证（阻塞清单）
 
 1. helper：无 scopeSafe+allowlist→eligible；结构/平台/兼容/`compat-error`+allowlist→拒且枚举不中断；坏 allowlist 限频；ENOENT 不告警。
-2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 八错误码与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。**v7 新增强制用例**：`scopeCandidates` 抛错/返回 null → 归一层抛 `scope-candidates-unavailable` → /state D 降级行、/allow-bundle 400（空与非空候选都测）；HOME null（候选空、候选非空两种）→ 同样结果（不依赖候选数组空否）；`ctx.get` 抛错 → 归一为不可用；selectedUnknown 与 no-user-ack 共存 → userAllowable=false、面板 D、HTTP 400 `selected-unknown`。
+2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 九个错误码（8+selected-unknown）与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。**v7 新增强制用例**：`scopeCandidates` 抛错/返回 null → 归一层抛 `scope-candidates-unavailable` → /state D 降级行、/allow-bundle 400（空与非空候选都测）；HOME null（候选空、候选非空两种）→ 同样结果（不依赖候选数组空否）；`ctx.get` 抛错 → 归一为不可用；selectedUnknown 与 no-user-ack 共存 → userAllowable=false、面板 D、HTTP 400 `selected-unknown`。
 3. installed 冲突：§2 三处一致断言。
 4. client：§1 真值表四分支 + §4 四个精确序列（含事件刷新）。
 5. 缓存：allowlist 同长度替换 + 显式失效。
@@ -105,3 +106,4 @@ else                                            → D 不可用（结构/平台/
 
 - 第一步：helper + Patch 12 scopeProfileContext（改 make-patches 生成源）+ 归一层 `svc.candidateRows`（§1）+ HTTP（§2/§3）+ 服务端/缓存测试；
 - 第二步：client（§4）+ client 测试 + E2E + 文档（§5）。安全责任始终在服务端（§1 归一 + §2 拒绝）。
+
