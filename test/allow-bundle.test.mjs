@@ -110,3 +110,9 @@ test('S4-6: /state 的 host.rows 用 candidateRows 且 D 降级行', async () =>
   assert.equal(r.body.host.rows[0].id, '__scope-candidates-unavailable__')
   assert.deepEqual(r.body.host.rows[0].eligibleReasons, ['scope-candidates-unavailable'])
 })
+
+test('S4-7: 顺序冲突：candidates 不可用 + 非法 name → 先报 scope-candidates-unavailable', async () => {
+  const t = setup({ candidateRows: async () => { throw new Error('x') } })
+  const r = await POST(t.handler, { name: 42 })
+  assert.equal(r.body.error, 'scope-candidates-unavailable')
+})

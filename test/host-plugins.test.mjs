@@ -219,11 +219,15 @@ test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行
   const emitted = []
   const ctx = {
     get: (n) => {
+if (n === 'profileContext') return { home: dir };
       if (n === 'pluginManager') return { listBundles: async () => [
         { name: '@local/dsh-xfy-status', title: '', installed: true, enabled: true },
         { name: 'not-installed', installed: false },
         { name: 'no-flag' },
-      ] }
+] , scopeCandidates: async () => [
+  { bundleKey: '@local/dsh-xfy-status', selected: true, installed: true, eligible: true, reasons: [] },
+  { bundleKey: 'no-flag', selected: true, installed: true, eligible: true, reasons: [] },
+] }
       return undefined
     },
     emit: (name, ev) => emitted.push({ name, ev }),
@@ -244,35 +248,36 @@ test('apply(ctx)：listHostPlugins 接 pluginManager.listBundles（installed 行
   }
 })
 
-test('apply(ctx)：listHostPlugins 用 pluginManager.scopeCandidates 丰富 selected/scopable/reasons', async () => {
-  const dir = mk()
-  const prevHome = process.env.DSH_HOME
-  process.env.DSH_HOME = dir
-  const ctx = {
-    get: (n) => {
-      if (n === 'pluginManager') return {
-        listBundles: async () => [],
-        scopeCandidates: async () => [
-          { bundleKey: '@local/on', selected: true, eligible: true, reasons: [] },
-          { bundleKey: '@local/off-cand', selected: false, eligible: true, reasons: [] },
-          { bundleKey: '@local/blocked', selected: false, eligible: false, reasons: ['no-user-ack'] },
-        ],
-      }
-      return undefined
-    },
-    emit: () => {}, provide: () => {},
-  }
-  try {
-    const svc = pluginApply(ctx)
-    const rows = await svc.listHostPlugins()
-    assert.deepEqual(rows.map((r) => r.id), ['@local/on', '@local/off-cand', '@local/blocked'])
-    const on = rows[0], cand = rows[1], blocked = rows[2]
-    assert.equal(on.selected, true); assert.equal(on.scopable, true)
-    assert.equal(cand.selected, false); assert.equal(cand.provisionalEligible, true); assert.equal(cand.scopable, true)
-    assert.equal(blocked.selected, false); assert.equal(blocked.provisionalEligible, false); assert.equal(blocked.scopable, false)
-    assert.deepEqual(blocked.eligibleReasons, ['no-user-ack'])
-  } finally {
-    if (prevHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = prevHome
-  }
+test('apply(ctx)：listHostPlugins 走 candidateRows 唯一归一（selected/userAllowable/installed）', async () => {
+const dir = mk()
+const prevHome = process.env.DSH_HOME
+process.env.DSH_HOME = dir
+const ctx = {
+get: (n) => {
+if (n === 'profileContext') return { home: dir };
+if (n === 'pluginManager') return {
+listBundles: async () => [],
+scopeCandidates: async () => [
+{ bundleKey: '@local/on', selected: true, installed: true, eligible: true, reasons: [] },
+{ bundleKey: '@local/off-cand', selected: false, installed: true, eligible: true, reasons: ['no-user-ack'] },
+{ bundleKey: '@local/blocked', selected: false, installed: true, eligible: false, reasons: ['foreign-id'] },
+],
+}
+return undefined
+},
+emit: () => {}, provide: () => {},
+}
+try {
+const svc = pluginApply(ctx)
+const rows = await svc.listHostPlugins()
+assert.deepEqual(rows.map((r) => r.id), ['@local/on', '@local/off-cand', '@local/blocked'])
+const on = rows[0], cand = rows[1], blocked = rows[2]
+assert.equal(on.selected, true); assert.equal(on.userAllowable, false)
+assert.equal(cand.selected, false); assert.equal(cand.provisionalEligible, true); assert.equal(cand.userAllowable, true)
+assert.equal(blocked.selected, false); assert.equal(blocked.provisionalEligible, false); assert.equal(blocked.userAllowable, false)
+assert.deepEqual(blocked.eligibleReasons, ['foreign-id'])
+} finally {
+if (prevHome === undefined) delete process.env.DSH_HOME
+else process.env.DSH_HOME = prevHome
+}
 })

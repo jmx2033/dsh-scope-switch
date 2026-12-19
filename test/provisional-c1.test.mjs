@@ -117,5 +117,12 @@ test('C1-9: reload 后仍 loaded → provisional-still-loaded 中止（源码路
   assert.match(SRC, /if \(\[\.\.\.ownIds\]\.some\(\(id\) => liveNow\.has\(id\)\)\) throw new ManagementFailure\("provisional-still-loaded"\)/)
 })
 
-
-
+test('C1-10: scopeOwners 在 scopeProfileContext()=null 时返回确定失败（不解引用空值）', () => {
+  const obj = { scopeCache: new Map(), scopeProfileContext: () => null }
+  let out
+  try { out = P.scopeOwners.call(obj, '@probe/x') } catch (e) { assert.fail('scopeOwners 不应抛错: ' + e.message) }
+  assert.equal(out.eligible, false)
+  assert.deepEqual(out.entryIds, [])
+  assert.deepEqual(out.ownerKeys, [])
+  assert.ok(out.reasons.includes('profile-context-unavailable'))
+})
