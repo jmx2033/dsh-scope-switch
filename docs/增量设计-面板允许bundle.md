@@ -1,78 +1,79 @@
-# 增量设计 v3：面板一键允许 bundle + 放宽作者声明（按复审 4a4759c4 修订；待审）
+# 增量设计 v4：面板一键允许 bundle + 放宽作者声明（按复审 6a76610b 修订；待审）
 
-> 基线：v1/v2 已送审；v2 被判「先改」。v3 逐条收敛 4a4759c4 的 5 组必改。
-> 用户决定不变：面板一键写 allowlist = 用户 opt-in（承担非模型副作用），**不再要求 `dsh.scopeSafe:true`**。其它已通过契约不变。
+> 基线：v3 已送审，复审判「先改」。v4 逐条收敛 6a76610b 的 5 组必改。
+> 用户决定不变：面板一键写 allowlist = 用户 opt-in（承担非模型副作用），不再要求 `dsh.scopeSafe:true`。其它已通过契约不变。
+> v4 聚焦：① §4 状态机保留 selected 行三态；② 允许后集合回写；③ HTTP 接线/注册；④ 明确 HOME 缺失与 scopeCandidates 失败的判定顺序；⑤ 生成源为 make-patches；⑥ 告警限频断言。
 
-## 1. 删除 no-author-decl 硬门（复审 §1 — 明确实施动作）
+## 1. §4 状态机修正（复审① — 不能禁用 selected 行）
 
-- **确切代码**：`host-patch/patch11-helpers.js` 的 `hostScopeBundleCandidate` 中删除这一行：
+- 当前 client 的 `isDisabled = (row) => row.enabled === false`：host 行 `enabled` 来自 `selected`（listHostPlugins 里 `enabled: r.selected === true`），所以**所有未选中行都被禁用**——包括「已允许、可三态」的行。v4 改为：
   ```
-  if (manifest.dsh?.scopeSafe !== true) reasons.push("no-author-decl");
+  host 行渲染三分支（按服务端字段）：
+    A) row.selected === true                     → 三态（原有行为，完全保留，不受 allow/eligible 影响）
+    B) row.selected === false && row.userAllowable === true  → "允许"按钮（可点）
+    C) row.selected === false && row.provisionalEligible === true && row.userAllowable === false
+                                                 → 三态（已允许，可开关；不再被 enabled=false 禁用）
+    D) 其它（selected=false 且结构硬伤/未知）      → "不可用" + reasons tooltip（不可点）
   ```
-  （当前基线 line 162 附近，仍存在；v2 只在文档写「删除」，未落到代码。）
-- 删除后：作者声明字段 `dsh.scopeSafe` 完全不参与门禁；结构干净 + allowlist 命中 → eligible。
-- 重生成 + 测试：`host-mask-prompt-probe` / A 探针回归；新增断言（见 §5）：无 `dsh.scopeSafe` 的 bundle + allowlist → eligible（原会 `no-author-decl`）。
+- 判定顺序固定：A → B → C → D；**不用 `row.enabled` 决定是否禁用**（`enabled` 仅作展示），全部按上面四分支。
+- 服务端 `/state` host row 保证带 `selected` / `userAllowable` / `provisionalEligible` / `eligibleReasons` 四个字段（listHostPlugins 已透出前三个，`userAllowable` v4 必加）。
 
-## 2. 平台/兼容门（复审 §1 已确认方向）
+## 2. 允许后集合回写（复审②）
 
-- 在 helper 解析 manifest 后补：
+- 当前 `openPanel` 的 `saveSection` 闭包持有 `hostState`（`renderRows` 返回的 `{off,on}` 集合）。重拉 state 后若只重绘、不更新闭包 → 用户点「允许」后切三态再保存，仍提交旧集合。
+- 修复：把 host 行状态放在**可变引用**：
   ```
-  try { assertBundlePlatform(manifest.dsh?.bundle?.platforms, process.platform) } catch { reasons.push('platform') }
-  let exemptions = {}
-  try { exemptions = readProfileVersionExemptions(context.dir) } catch {}
-  let compat
-  try { compat = evaluatePluginCompatibility(manifest, exemptions) } catch { reasons.push('compat-error') }
-  if (compat !== void 0 && !compat.exempted) reasons.push('compat')
+  const hostRowState = { off: new Set(), on: new Set() }
+  const paintHost = (host) => { const s = renderRows(...); hostRowState.off = s.off; hostRowState.on = s.on; return s }
   ```
-- `evaluatePluginCompatibility` 抛错（malformed engines/peer）→ `compat-error` 拒，**不中断整批候选枚举**（每候选 try/catch）；这是复审 §5 的补充要求。
-- 与 selected 路径（app-boot 1810-1812）重复计算无冲突（同一门禁）。
+  - 首次加载、允许成功后重拉、事件刷新后重拉 → 都走 `paintHost`，更新同一 `hostRowState`；
+  - `saveSection('hostPlugins')` 提交 `hostRowState.off/on`，不用旧闭包变量。
+- 测试（复审②要求）：client VM 冒烟「允许→刷新→三态→切 on→保存」后断言保存 body 的 `on` 含该 bundle；再重读 state 仍 on。
 
-## 3. HOME 单一来源（复审 §2）
+## 3. HTTP 接线与注册（复审③）
 
-- **唯一来源 = 运行时 `ctx.get('profileContext')?.home`**：
-  - app-boot `hostScopeProvisionalPatches`：`context.home` 已经来自 profileContext（启动路径传入）；
-  - plugin-manager `scopeProfileContext()`：改为**只**用 `this.ownerContext.get('profileContext')?.home`，**删除** `this.profile.home ?? process.env.DSH_HOME` 回退；home 缺失 → 抛/返回标记 → `scopeCandidates` 不可用；
-  - `/allow-bundle`：**按请求懒解析** `ctx.get('profileContext')?.home`，缺失 → 400 `profile-context-unavailable`，**不 fallback 到 defaultDir**；
-  - 三方同源，避免 `/state` 显示可允许但 POST 400。
-- `scopeCandidates` 不可用 vs `listHostPlugins` fallback：
-  - `listHostPlugins` 在 `scopeCandidates` 失败时仍可用 `listBundles` 降级展示行，但降级行 `userAllowable=false` 且 `eligibleReasons=['scope-candidates-unavailable']`（明确不可用，禁止点「允许」）——区分「候选检查失败」与「真不可用」；
-  - `/allow-bundle` **不做 fallback**：scopeCandidates 不可用直接 400。
+- `createHttpHandler(svc, deps)` 增加 `deps`（`{ getHome, logger }`）或等价：
+  - `getHome()`：按请求从 `ctx.get('profileContext')?.home` 懒解析（apply(ctx) 注入闭包），**不 fallback**；缺失返回 `null`；
+  - `logger`：apply(ctx) 注入 `ctx.logger`（用于坏格式告警）。
+  - svc 上不再持有 home（避免 apply 时未就绪）。
+- `apply(ctx)` 的 webServer.register 路径清单加 `ROUTE_BASE + '/allow-bundle'`（现有 `/state /apply /events /dropBundleEverywhere`）。
+- `/allow-bundle` 处理：
+  1. `const home = deps.getHome()`，缺失 → 400 `{error:'profile-context-unavailable'}`；
+  2. `const candidates = await svc.scopeCandidates()`（svc 暴露，内部用 `pluginManager.scopeCandidates()`），失败/不可用 → 400 `{error:'scope-candidates-unavailable'}`，**不走 listBundles fallback**；
+  3. `name` 精确匹配 `candidates` 行 id、未选中、installed、`userAllowable` → 否则 400（类型化错误码）；
+  4. 原子写 allowlist（§5）、写后 `invalidateScopeCache()`；
+  5. 响应 `{saved:true, name, bundles}`。
+- **判定顺序固定**：HOME 缺失 → scopeCandidates 不可用 → name/userAllowable → 写入；每个错误稳定返回固定 code（测试断言）。
+- 测试：注册路径清单断言（4→5 条）、HOME 缺失 400、scopeCandidates 失败 400 无 fallback。
 
-## 4. `/allow-bundle` 与 userAllowable（复审 §3）
+## 4. HOME 单一来源与 scopeProfileContext（复审④）
 
-- 路由 `POST /allow-bundle {name}`：
-  1. 每次请求重新 `pluginManager.scopeCandidates()`（不可用时 400）；
-  2. `name` 精确匹配行 id、未选中、installed、且 `userAllowable === true`（服务端按严格规则算，不信客户端）→ 否则 400；
-  3. HOME 懒解析（§3）→ 读/写 allowlist（原子、去重、坏格式视空+告警、allowWriteQueue 串行 finally 释放）→ 写后 `invalidateScopeCache()`；
-  4. 响应 `{saved, name, bundles}`。
-- **`/state` host row 必含 `userAllowable: boolean`**（不再是「推荐或客户端规则」——单一真源）：服务端按 `selected===false && reasons 严格等于 ['no-user-ack']` 计算；client 直接读它。
-- **客户端状态机（复审 §3）**：host 行渲染三分支：
-  1. `userAllowable === true`（未允许）→ 显示「允许」按钮（可点）；
-  2. `userAllowable === false && provisionalEligible === true && selected === false`（已允许）→ 进入**三态**（继承/覆盖开/覆盖关），不再被 `enabled=false` 禁用；
-  3. 其它（结构硬伤/selected/unknown）→ 「不可用」+ reasons tooltip。
-  - 关键修正：当前 client 只按 `row.enabled === false` 禁用未选中行（line 148/170），v3 改为**按上面三分支**，允许后重拉 state 自动迁移到三态（不再依赖刷新）。
-  - 「允许」按钮与三态互斥、点击中禁用、tooltip 明示全局副作用。
+- `ctx.get('profileContext')?.home` 是**唯一**来源：
+  - app-boot `hostScopeProvisionalPatches`：`context.home`（启动路径注入，同源）；
+  - **Patch 12 的 `scopeProfileContext()`**（在 `host-patch/make-patches.mjs` 的 Patch 12 HELPERS 里生成，不是直接改 patched 文件）：改为 `return this.ownerContext.get('profileContext')?.home ? { dir, home, installAnchor, patchPath, overlays: [] } : null`（**确定信号 = null**；删除 `profile.home ?? process.env.DSH_HOME` 回退）；
+  - `/allow-bundle`：`deps.getHome()` 同样规则，缺失 → null → 400。
+- 三方「缺 HOME」统一返回 null/400，**不混用 throw 与 marker 两种约定**。
+- 生成源：改 `make-patches.mjs` 的 Patch 12 HELPERS 字符串 → 重跑 make-patches → 核对 `patched/dsh-plugin-manager/lib/index.js` 的 `scopeProfileContext` 文本；C1 测试（直接 import patched prototype 方法）回归。
+- **注意**：当前运行时 `profileContext` 服务是否暴露 `home` 字段需实现时核对（plugin-manager 用 `this.profile` 与其 inject 的 profileContext）；若该服务确有 home，直接用；若没有，则**唯一来源改为从 `ctx.get('profileContext')` 的公开属性或 profile 目录派生**（不允许 env fallback），并在实现时记录确切字段名。
 
-## 5. 坏 allowlist 告警（复审 §5）
+## 5. 坏 allowlist 告警与限频（复审⑤）
 
-- helper 读 `<home>/plugin-scope/scope-safe-bundles.json`：
-  - ENOENT → 空 allowlist（无告警，正常）；
-  - JSON 坏/结构坏 → `process.stderr.write('dsh-scope-switch: scope-safe-bundles.json invalid, treating as empty\n')`（**限频一次**）→ `no-user-ack`；
-  - `/allow-bundle` 写路径同样：坏格式视空 + `ctx.logger.warn`，然后原子写新文件。
-- 测试：坏 allowlist 内容 → helper 输出 `no-user-ack` 且捕获到 stderr warn；写路径注入坏格式 → 恢复为空并告警。
+- helper：`hostScopeBundleCandidate` 读 allowlist 时在模块级用一个 `Set` 记录已告警的目录，坏格式只 `process.stderr.write` 一次（限频），视作空 → `no-user-ack`；
+- `/allow-bundle` 写路径：`deps.logger.warn('[dsh-scope-switch] scope-safe-bundles.json invalid, treating as empty')` 一次，然后原子写新文件；
+- 测试：同一坏 allowlist 目录连续调 candidate 两次 → stderr warn 恰 1 次；写路径注入坏格式 → 捕获 logger.warn 且文件内容恢复为合法 `{bundles:[...]}`；`evaluatePluginCompatibility` 抛错（malformed engines）→ `compat-error` 拒且不中断后续候选枚举。
 
-## 6. 验证计划（复审 §5 全部覆盖）
+## 6. 验证计划（复审⑤ + 全部）
 
-1. helper：无 `dsh.scopeSafe` + allowlist → eligible（原 no-author-decl 路径）；结构坏 + allowlist → 拒；平台不符/兼容冲突/`compat-error`（malformed engines 抛错）→ 拒且不中断枚举；坏 allowlist → 告警 + no-user-ack。
-2. HTTP：fresh scopeCandidates 复核（伪造 rows 无效）、name 非法/过时/结构坏 → 400、HOME 懒解析（缺失→400、HOME 不一致→拒绝写）、scopeCandidates 不可用→400（无 fallback）、原子写失败→无半文件、队列并发去重、坏格式恢复、写后 invalidateScopeCache 调用。
-3. client：三分支状态机（userAllowable→允许按钮；已允许→三态；硬伤→不可用）、严格 userAllowable、未知原因拒绝、按钮互斥/禁用/重画、tooltip。
-4. 缓存：allowlist drift（同长度替换）+ 显式失效。
+1. helper：无 scopeSafe + allowlist → eligible；结构坏/平台/兼容/`compat-error` + allowlist → 拒；坏 allowlist → 限频 1 次 stderr + no-user-ack；候选枚举不中断。
+2. HTTP：注册路径 5 条、HOME 缺失 400、scopeCandidates 失败 400 无 fallback、name 非法/结构坏 400、原子写失败无半文件、队列并发去重、写后 invalidateScopeCache、坏格式恢复+warn。
+3. client：四分支状态机（A selected 三态保留 / B 可允许 / C 已允许三态 / D 硬伤不可用）、允许后 off/on 集合回写（VM 测保存到 body 的 on）、按钮互斥/禁用/重画、tooltip。
+4. 缓存：allowlist 同长度替换 + 显式失效。
 5. E2E：不设 dsh.scopeSafe，面板「允许」→三态→on→工具仅本会话可见；设置页仍显示未启用；清理。
 6. 回归：全套单测（55→新增）、A/B/C1/C2 探针、apply dry-run。
-7. 文档同步：E2E-verify.ps1 / README / v8 设计旧「手工 allowlist + dsh.scopeSafe」指引全改。
+7. 文档同步：E2E-verify.ps1 / README / v8 设计旧指引全改。
 
-## 7. 实施顺序 / 部署
+## 7. 实施 / 部署
 
-- 第一步：helper（§1/§2/§5）+ HTTP（§3/§4）+ 服务端/缓存测试（§6.1/2/4）；
-- 第二步：client 三态机（§4）+ client 测试（§6.3）+ E2E（§6.5）+ 文档（§6.7）；
-- 部署：patch11-helpers.js 单一真源 → make-patches → 检查生成物 → dry-run → 关 DSH → apply --apply → 重启；lib 随 profile link。不手改 generated patched 文件。
+- 第一步：helper（§1/§4/§5）+ HTTP（§3）+ 服务端/缓存测试；
+- 第二步：client（§1/§2）+ client 测试 + E2E + 文档；
+- 部署：patch11-helpers.js + make-patches Patch 12 为单一真源 → make-patches → 核对生成物 → dry-run → 关 DSH → apply --apply → 重启；lib 随 profile link。不手改 generated patched 文件。
