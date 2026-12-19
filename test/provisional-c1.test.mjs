@@ -1,81 +1,71 @@
-// C1 验证：plugin-manager Patch 12 静态结构 + 关键行为契约（用直接调用注入方法体的方式，避免实例化 3442 行大类）
+// C1 测试：直接调用生成补丁里 PluginManager.prototype 的真实方法（受控 this），不是手写副本
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-const PATCHED = path.resolve('host-patch/patched/dsh-plugin-manager/lib/index.js')
-const src = fs.readFileSync(PATCHED, 'utf8')
+const SRC = fs.readFileSync(path.resolve('host-patch/patched/dsh-plugin-manager/lib/index.js'), 'utf8')
+const mod = await import(pathToFileURL(path.resolve('host-patch/patched/dsh-plugin-manager/lib/index.js')).href)
+const PM = mod.PluginManager || mod.default
+const P = PM.prototype
 
 test('C1-1: Patch 12 结构（import/构造状态/helper/listPlugins/removeBundle 注入）', () => {
-  assert.match(src, /import \{ hostScopeBundleCandidate, hostScopeBuildLedger, hostScopeDeny \} from "@deepseek-ai\/dsh-app-boot"/)
-  assert.match(src, /this\.scopeCache = new Map\(\)/)
-  assert.match(src, /this\.scopeRemoving = new Set\(\)/)
-  for (const name of ['scopeOwners(bundleKey)', 'invalidateScopeCache()', 'scopeRemovingNow(name)', 'applicableBundles()', 'scopeCandidates()', 'loadedProvisionalEntryIds()']) {
-    assert.ok(src.includes(name), '方法缺失: ' + name)
-  }
-  assert.match(src, /const provisionalIds = this\.loadedProvisionalEntryIds\(\);\s*\n\s*return \(await readPluginInventory\(this\.ctx\)\)\.entries\.filter/)
-  assert.match(src, /scope\.withHostOpLock\(wrapped\)/)
-  assert.match(src, /scope\.dropBundleEverywhere\(name\)/)
-  assert.match(src, /const rr = rel\?\.restartReason \?\? rel\?\.pending\?\.\[0\]\?\.reason/)
+  assert.match(SRC, /import \{ hostScopeBundleCandidate, hostScopeBuildLedger, hostScopeDeny \} from "@deepseek-ai\/dsh-app-boot"/)
+  assert.match(SRC, /this\.scopeCache = new Map\(\)/)
+  assert.match(SRC, /this\.scopeRemoving = new Set\(\)/)
+  for (const name of ['scopeOwners', 'invalidateScopeCache', 'scopeRemovingNow', 'applicableBundles', 'scopeCandidates', 'loadedProvisionalEntryIds', 'readSelectedWithUnknown']) assert.equal(typeof P[name], 'function', '方法缺失: ' + name)
+  assert.match(SRC, /const provisionalIds = this\.loadedProvisionalEntryIds\(\);\s*\n\s*return \(await readPluginInventory\(this\.ctx\)\)\.entries\.filter/)
+  assert.match(SRC, /scope\.withHostOpLock\(wrapped\)/)
+  assert.match(SRC, /provisional-still-loaded/)
 })
 
-test('C1-2: scopeOwners 缓存 + invalidate（按 helper 语义复刻执行）', () => {
-  const cache = new Map()
-  let calls = 0
+test('C1-2: 真实 scopeOwners 缓存 + drift 失效（prototype 方法）', () => {
+  // 受控 this：scopeProfileContext 指向假目录；statSync 由真实 fs 提供（用不存在的目录 → stamp='x' 稳定）
   const obj = {
-    scopeCache: cache,
-    scopeProfileContext: () => ({}),
-    scopeOwners(key) {
-      if (cache.has(key)) return cache.get(key)
-      calls++
-      const out = { bundleKey: key, packageName: 'p-' + key, entryIds: ['e1'], ownerKeys: ['p-' + key], eligible: true }
-      cache.set(key, out); return out
-    },
-    invalidateScopeCache() { cache.clear() },
+    scopeCache: new Map(),
+    scopeProfileContext: () => ({ dir: 'D:/nonexistent-prof', home: 'D:/home', installAnchor: 'D:/anchor' }),
   }
-  const a = obj.scopeOwners('x'); const b = obj.scopeOwners('x')
-  assert.equal(calls, 1); assert.equal(a, b)
-  obj.invalidateScopeCache(); obj.scopeOwners('x')
-  assert.equal(calls, 2)
+  // scopeOwners 内部调 hostScopeBundleCandidate（真实 import 到 patched 模块作用域）→ 在假目录返回 unresolved，out 稳定
+  const a = P.scopeOwners.call(obj, '@probe/x')
+  const b = P.scopeOwners.call(obj, '@probe/x')
+  assert.equal(a, b, '缓存命中应返回同一对象')
+  assert.equal(obj.scopeCache.size, 1)
+  // 缓存结构为 {stamp,out}
+  assert.ok(obj.scopeCache.get('@probe/x') && 'stamp' in obj.scopeCache.get('@probe/x'))
+  P.invalidateScopeCache.call(obj)
+  assert.equal(obj.scopeCache.size, 0)
 })
 
-test('C1-3: listPlugins 过滤 provisional（按 entryId，不按名字）', () => {
-  const provisionalIds = new Set(['e1', 'e2'])
-  const entries = [{ entryId: 'e1', moduleName: 'a' }, { entryId: 'e2', moduleName: 'b' }, { entryId: 'e3', moduleName: 'c' }]
-  const filtered = entries.filter((e) => !provisionalIds.has(e.entryId)).map((e) => e.moduleName)
-  assert.deepEqual(filtered, ['c'])
+test('C1-3: 真实 readSelectedWithUnknown（prototype 方法）selected 不可读 → unknown', () => {
+  const obj = { profile: { dir: 'D:/nonexistent-prof' } }
+  const r = P.readSelectedWithUnknown.call(obj)
+  assert.deepEqual(r, { selected: [], unknown: true })
 })
 
-test('C1-4: removeBundle 前置 drop/reload 顺序（provisional 存活 + hmr）', async () => {
-  const order = []
-  const scope = {
-    withHostOpLock: async (fn) => { order.push('lock'); return fn() },
-    dropBundleEverywhere: async (n) => { order.push('drop:' + n); return { saved: true } },
+test('C1-4: 真实 loadedProvisionalEntryIds（prototype 方法）unknown 不误判 + 冷缓存', () => {
+  const obj = {
+    ctx: { loader: { entries: () => [{ id: 'e1' }, { id: 'e2' }] } },
+    profile: { dir: 'D:/nonexistent-prof' },
+    scopeCache: new Map(),
+    scopeProfileContext: () => ({ dir: 'D:/nonexistent-prof', home: 'D:/home', installAnchor: 'D:/anchor' }),
+    readSelectedWithUnknown() { return P.readSelectedWithUnknown.call(this) },
   }
-  const hmr = {}
-  const selected = []
-  await scope.withHostOpLock(async () => {
-    const provisionalIds = new Set(['e1'])
-    const ownIds = new Set(['e1'])
-    const provisional = !selected.includes('x') && [...ownIds].some((id) => provisionalIds.has(id))
-    assert.equal(provisional, true)
-    if (provisional) {
-      if (hmr === void 0) throw new Error('provisional-loaded')
-      const drop = await scope.dropBundleEverywhere('x')
-      assert.equal(drop.saved, true)
-      const rel = { pending: [] }
-      const rr = rel?.restartReason ?? rel?.pending?.[0]?.reason
-      assert.equal(rr, void 0)
-      order.push('reload')
-    }
-  })
-  assert.deepEqual(order, ['lock', 'drop:x', 'reload'])
+  // unknown（profile 不存在）→ 空，避免误 drop
+  assert.deepEqual([...P.loadedProvisionalEntryIds.call(obj)], [])
+  // 模拟 selected 可读：用一个假 profile 目录写 package.json
+  const tmp = fs.mkdtempSync(path.join(process.env.TEMP || '/tmp', 'c1-prof-'))
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'p', dsh: { profile: { bundles: [] } } }))
+  const obj2 = { ...obj, profile: { dir: tmp }, scopeProfileContext: () => ({ dir: tmp, home: 'D:/home', installAnchor: 'D:/anchor' }) }
+  obj2.scopeCache.set('b', { stamp: 'x', out: { entryIds: ['e1'] } })
+  const ids = [...P.loadedProvisionalEntryIds.call(obj2)]
+  assert.ok(ids.includes('e1'), '非 selected 且 live 的 entryId 应返回')
+  assert.ok(!ids.includes('e2'))
+  fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-test('C1-5: removeBundle 无 hmr + provisional → 拒绝（不改配置）', () => {
-  const hmr = void 0
-  const selected = []
-  const provisional = !selected.includes('x') && true
-  assert.throws(() => { if (provisional) { if (hmr === void 0) throw new Error('provisional-loaded') } }, /provisional-loaded/)
+test('C1-5: 真实 scopeRemovingNow（prototype 方法）', () => {
+  const obj = { scopeRemoving: new Set(['x']) }
+  assert.equal(P.scopeRemovingNow.call(obj, 'x'), true)
+  assert.equal(P.scopeRemovingNow.call(obj, 'y'), false)
 })
