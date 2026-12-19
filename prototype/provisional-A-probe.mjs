@@ -54,14 +54,14 @@ check('候选 alias：普通 include 行不被 include 前缀误拒（含正常 
 write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: [] }))
 const c2 = hostScopeBundleCandidate('dsh', ctx, '@probe/alias-pkg')
 check('AND：无用户 allowlist → no-user-ack', c2.eligible === false && c2.reasons.includes('no-user-ack'), JSON.stringify(c2.reasons))
-// 只用户 allowlist、无作者声明 → no-author-decl
+// v10：作者声明不再参与门禁，只靠用户 allowlist
 write(path.join(home, 'plugin-scope', 'scope-safe-bundles.json'), JSON.stringify({ bundles: ['@probe/alias-pkg'] }))
 {
   const pj = path.join(inst, 'node_modules', '@probe', 'alias-pkg', 'package.json')
   const m = JSON.parse(fs.readFileSync(pj, 'utf8')); delete m.dsh.scopeSafe; fs.writeFileSync(pj, JSON.stringify(m))
 }
 const c3 = hostScopeBundleCandidate('dsh', ctx, '@probe/alias-pkg')
-check('AND：无作者声明 → no-author-decl', c3.eligible === false && c3.reasons.includes('no-author-decl'), JSON.stringify(c3.reasons))
+check('v10：无作者声明但 allowlist 命中 → eligible（不再要 no-author-decl）', c3.eligible === true && !c3.reasons.includes('no-author-decl'), JSON.stringify(c3.reasons))
 {
   const pj = path.join(inst, 'node_modules', '@probe', 'alias-pkg', 'package.json')
   const m = JSON.parse(fs.readFileSync(pj, 'utf8')); m.dsh.scopeSafe = true; fs.writeFileSync(pj, JSON.stringify(m))
@@ -226,6 +226,7 @@ check('scopeProvisionalPatches：selected 已含 → 不重复追加', JSON.stri
 fs.rmSync(T, { recursive: true, force: true })
 console.log(`SUMMARY pass=${pass} fail=${fail}`)
 process.exitCode = fail ? 1 : 0
+
 
 
 

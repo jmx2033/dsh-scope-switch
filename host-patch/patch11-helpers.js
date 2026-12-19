@@ -1,6 +1,13 @@
 // dsh-scope-switch provisional helpers（Patch 11 注入源码；单一真源）
 // 本文件是【要注入 app-boot 的源码文本】，不是可执行模块；由 make-patches.mjs 读取后注入。
 // ===== dsh-scope-switch provisional helpers (Patch 11) =====
+// 坏 allowlist 按 home 路径限频告警一次（避免每次候选都刷 stderr）
+const hostScopeWarnedAllowlist = /* @__PURE__ */ new Set();
+function hostScopeWarnAllowlist(home) {
+  if (hostScopeWarnedAllowlist.has(home)) return;
+  hostScopeWarnedAllowlist.add(home);
+  process.stderr.write("dsh-scope-switch: scope-safe-bundles.json invalid, treating as empty (" + home + ")\n");
+}
 function hostScopeDeny() {
   return {
     selfKeys: new Set(["dsh-scope-switch", "@local/dsh-scope-switch"]),
@@ -159,12 +166,27 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
       } else { reasons.push("bad-patch"); continue; } // insert 必须是数组（含缺失/非数组）
     }
   }
-  if (manifest.dsh?.scopeSafe !== true) reasons.push("no-author-decl");
+  // 平台兼容门（v10：原设计声称保留但此前缺失，此处补齐；与 selected 路径 app-boot 1810-1812 同语义）
+  try { assertBundlePlatform(manifest.dsh?.bundle?.platforms, process.platform); }
+  catch (e) { reasons.push("platform"); }
+  let exemptions = {};
+  try { exemptions = readProfileVersionExemptions(context.dir); } catch (e) {}
+  // 兼容门：仅当能获得宿主版本时才判断；拿不到版本是宿主环境问题，不归咎候选（避免探针/冷启动误报 compat-error）
+  let runtimeVersion = null;
+  try { runtimeVersion = getDshRuntimeVersion(); } catch (e) {}
+  if (runtimeVersion !== null) {
+    let compat;
+    try { compat = evaluatePluginCompatibility(manifest, exemptions, runtimeVersion); }
+    catch (e) { reasons.push("compat-error"); }
+    if (compat !== void 0 && !compat.exempted) reasons.push("compat");
+  }
+  // 用户 allowlist 是唯一 opt-in（作者 dsh.scopeSafe 声明不再参与门禁）
   let ack = false;
   try {
     const allow = JSON.parse(readFileSync(join(context.home, "plugin-scope", "scope-safe-bundles.json"), "utf8"));
-    ack = Array.isArray(allow?.bundles) && allow.bundles.includes(bundleKey);
-  } catch (e) { ack = false; }
+    if (!Array.isArray(allow?.bundles) || !allow.bundles.every((x) => typeof x === "string")) { hostScopeWarnAllowlist(context.home); }
+    else ack = allow.bundles.includes(bundleKey);
+  } catch (e) { if (e && e.code !== "ENOENT") hostScopeWarnAllowlist(context.home); }
   if (!ack) reasons.push("no-user-ack");
   return {
     eligible: reasons.length === 0, reasons, bundleKey, packageName: pkgName,

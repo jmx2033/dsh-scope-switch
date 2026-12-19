@@ -82,6 +82,7 @@ test('HTTP：GET /state 含 host 节（rows/layer/inheritedOff/effectiveOff）�
     dir,
     listRows: () => [{ id: 'row-a', label: 'A', enabled: true }],
     listHostPlugins: async () => [{ id: '@local/dsh-xfy-status', label: '@local/dsh-xfy-status', enabled: true }],
+candidateRows: async () => [{ id: '@local/dsh-xfy-status', label: '@local/dsh-xfy-status', selected: true, installed: true, provisionalEligible: true, userAllowable: false, eligibleReasons: [], enabled: true }],
   })
   const s0 = await callHttp(svc, 'GET', '/plugins/dsh-scope-switch/state?kind=workspace&workspaceId=w1')
   assert.equal(s0.code, 200)
