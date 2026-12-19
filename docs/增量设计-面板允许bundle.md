@@ -1,6 +1,6 @@
-# 增量设计 v6：面板一键允许 bundle + 放宽作者声明（按复审 e3512a79 收敛；待审）
+# 增量设计 v7：面板一键允许 bundle + 放宽作者声明（按复审 aeff6e86 收敛；待审）
 
-> 基线：v5 已送审，复审判「先改」。v6 逐条闭合 4 项：① 候选归一层统一；② installed 门禁优先级；③ HOME 异常信号与 D 降级行；④ 两节重绘/保存回写。
+> 基线：v6 已送审，复审判「先改」。v7 收敛 2 项：① selectedUnknown 门禁统一（可与 no-user-ack 共存）；② 归一层 HOME 检查不依赖候选数组空否、异常/null 归一为 scope-candidates-unavailable。其余 v6 契约不变。
 > 用户决定不变：面板一键写 allowlist = 用户 opt-in（非模型副作用自负），不再要求 `dsh.scopeSafe:true`。其它已通过契约不变。
 > 已核实事实：`dsh/lib/profile-boot-QhDEDXsF.js:301-315` 构造 `profileContext`（含 `home:resolveDshHome()`）并 `provide('profileContext', …)`；`profileContext.home` 确定可取。
 
@@ -9,10 +9,18 @@
 - **新增 service provider/注入**：`createScopeSwitchService(opts)` 收 `opts.candidateRows`（async，返回归一行数组）；`apply(ctx)` 注入：
   ```
   candidateRows = async () => {
-    const pm = ctx.get('pluginManager')
-    if (!pm || typeof pm.scopeCandidates !== 'function') throw new Error('scope-candidates-unavailable')
-    const raw = await pm.scopeCandidates()   // Patch 12 输出：{bundleKey, selected, installed, eligible, reasons, selectedUnknown}
-    if (!Array.isArray(raw)) throw new Error('scope-candidates-unavailable')
+    // 1) HOME 先检查（不依赖候选数组是否为空）：缺 HOME 直接归一为不可用，不产生任何 userAllowable=true
+    let home = null
+    try { home = ctx.get('pluginManager')?.scopeProfileContext?.()?.home ?? ctx.get('profileContext')?.home ?? null } catch {}
+    if (typeof home !== 'string' || home === '') throw new Error('scope-candidates-unavailable')
+    // 2) ctx.get / scopeCandidates 的异常与 null 结果统一归一为 scope-candidates-unavailable
+    let pm, raw
+    try {
+      pm = ctx.get('pluginManager')
+      if (!pm || typeof pm.scopeCandidates !== 'function') throw new Error('no-api')
+      raw = await pm.scopeCandidates()
+    } catch { throw new Error('scope-candidates-unavailable') }
+    if (raw === null || raw === void 0 || !Array.isArray(raw)) throw new Error('scope-candidates-unavailable')
     return raw.map(r => ({
       id: r.bundleKey,
       label: r.bundleKey,
@@ -21,8 +29,9 @@
       provisionalEligible: r.eligible === true,
       eligibleReasons: Array.isArray(r.reasons) ? r.reasons : [],
       selectedUnknown: r.selectedUnknown === true,
-      // userAllowable 在归一层计算（唯一处）
-      userAllowable: r.selected !== true && r.installed === true && Array.isArray(r.reasons) && r.reasons.length === 1 && r.reasons[0] === 'no-user-ack',
+      // userAllowable 唯一计算：selected 未知态一律不可允许（可与 no-user-ack 共存时以本项为准）
+      userAllowable: r.selectedUnknown !== true && r.selected !== true && r.installed === true
+        && Array.isArray(r.reasons) && r.reasons.length === 1 && r.reasons[0] === 'no-user-ack',
     }))
   }
   ```
@@ -43,9 +52,9 @@ else if (row.userAllowable === true)            → B 允许按钮
 else if (row.provisionalEligible === true)      → C 三态（已允许）
 else                                            → D 不可用（结构/平台/兼容/compat-error/prior-* 等）
 ```
-- `userAllowable` 计算式（§1）**已含 `installed===true` 条件**：`selected!==true && installed===true && reasons 严格 ['no-user-ack']`——`installed=false` 永远 false，不会再出现 B。
-- HTTP 顺序 §2 步骤④保持 `selected → installed → userAllowable`：`installed=false` → 400 `not-installed`（先于 `not-user-allowable`），与真值表一致。
-- 冲突输入测试：`selected=false, installed=false, reasons=['no-user-ack']` → userAllowable=false、面板 D、HTTP 400 `not-installed`（三处一致）。
+- `userAllowable` 计算式（§1）**已含 `selectedUnknown!==true && installed===true` 条件**：`selectedUnknown===true` 或 `installed===false` 永远 false，不会再出现 B。
+- HTTP 步骤④顺序固定 `selected → installed → selectedUnknown → userAllowable`：`installed=false` → 400 `not-installed`；`selectedUnknown=true` → 400 `selected-unknown`（第 9 个稳定错误码，先于 `not-user-allowable`），与真值表一致。
+- 冲突输入测试：① `selected=false, installed=false, reasons=['no-user-ack']` → userAllowable=false、面板 D、HTTP 400 `not-installed`；② `selected=false, selectedUnknown=true, installed=true, reasons=['no-user-ack']` → userAllowable=false、面板 D、HTTP 400 `selected-unknown`（禁止 selectedUnknown 与 no-user-ack 共存时误放行）。
 
 ## 3. HOME 异常信号与 D 降级行（复审③）
 
@@ -84,7 +93,7 @@ else                                            → D 不可用（结构/平台/
 ## 6. 验证（阻塞清单）
 
 1. helper：无 scopeSafe+allowlist→eligible；结构/平台/兼容/`compat-error`+allowlist→拒且枚举不中断；坏 allowlist 限频；ENOENT 不告警。
-2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 八错误码与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。
+2. HTTP：§1 归一字段一致（/state 与 /allow-bundle 同 mock）；§2 八错误码与顺序；§3 HOME 异常/D 降级行；并发 allow 不丢；原子失败无半文件；invalidate 调用。**v7 新增强制用例**：`scopeCandidates` 抛错/返回 null → 归一层抛 `scope-candidates-unavailable` → /state D 降级行、/allow-bundle 400（空与非空候选都测）；HOME null（候选空、候选非空两种）→ 同样结果（不依赖候选数组空否）；`ctx.get` 抛错 → 归一为不可用；selectedUnknown 与 no-user-ack 共存 → userAllowable=false、面板 D、HTTP 400 `selected-unknown`。
 3. installed 冲突：§2 三处一致断言。
 4. client：§1 真值表四分支 + §4 四个精确序列（含事件刷新）。
 5. 缓存：allowlist 同长度替换 + 显式失效。
