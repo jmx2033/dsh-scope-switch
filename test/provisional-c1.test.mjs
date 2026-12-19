@@ -50,7 +50,7 @@ test('C1-3: 真实 readSelectedWithUnknown（prototype 方法）selected 不可�
 
 test('C1-4: 真实 loadedProvisionalEntryIds（prototype 方法）unknown 不误判 + 冷缓存', () => {
   const obj = {
-    ctx: { loader: { entries: () => [{ id: 'e1' }, { id: 'e2' }] } },
+    ctx: { loader: { entries: () => [{ id: 'e1', fiber: { state: 2, uid: 1 } }, { id: 'e2', fiber: { state: 2, uid: 2 } }] } },
     profile: { dir: 'D:/nonexistent-prof' },
     scopeCache: new Map(),
     scopeProfileContext: () => ({ dir: 'D:/nonexistent-prof', home: 'D:/home', installAnchor: 'D:/anchor' }),
