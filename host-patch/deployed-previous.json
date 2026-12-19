@@ -1,5 +1,5 @@
 {
-  "note": "上一轮已部署的旧补丁版（preset 行方案）哈希白名单：仅用于受控迁移，apply 会先备份当前文件到 host-patch/backups/ 再写新版；不跳过校验",
+  "note": "已部署的旧补丁版哈希白名单：仅用于受控迁移，apply 先备份当前文件到 backups/ 再写新版；不跳过校验",
   "files": {
     "dsh-tools/lib/index.js": [
       "9886986d853275fbf4a2f2a9df0aff0d486dc8b3635c285757401764564d9760"
@@ -10,6 +10,12 @@
     "dsh-system-prompt/lib/index.js": [
       "1af8dccf17ef3c8926abb148d9968c2c689c2d32cc6ba9bf382dc3734b5dd00b",
       "0bc6eb415cfcd99f8b19e01130d37c80dddf4185aae71a3f4d4a04f67133d619"
+    ],
+    "dsh-app-boot/lib/index.js": [
+      "d9736a043ee6466813f584ea4ed33e19aac0dc6d3369e01e42d6e671509a1e83"
+    ],
+    "dsh-plugin-manager/lib/index.js": [
+      "2b23b8cdcf5e7e380b6840b21365b71b4ac5bf1748c8b84887eab17909343458"
     ]
   }
 }

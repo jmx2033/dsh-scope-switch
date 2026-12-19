@@ -25,8 +25,8 @@ if ($disabled.Count -eq 0) { '  none found; skip reverse-enable check'; exit 0 }
 $disabled | Select-Object -First 10 | ForEach-Object { "  - $($_.id)  scopable=$($_.provisionalEligible)  reasons=[$($_.eligibleReasons -join ',')]" }
 
 '=== 3. choose one candidate (script does NOT modify config) ==='
-'  (a) add it to ~/.dsh/plugin-scope/scope-safe-bundles.json : {"bundles":["<bundleKey>"]}'
-'  (b) confirm that bundle package.json has dsh.scopeSafe=true (otherwise the safety gate rejects)'
+'  (a) click the [Allow] button on that row in the panel (POST /allow-bundle writes allowlist) '
+'  (b) author dsh.scopeSafe is no longer required; structural/platform/compat gates still apply'
 "  (c) POST $base/apply  {kind:'session',id:'$sid',section:'hostPlugins',off:[],on:['<bundleKey>']}"
 '  (d) restart DSH, then verify its tools appear ONLY in this session, settings page still shows disabled'
 

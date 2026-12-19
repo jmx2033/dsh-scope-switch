@@ -218,9 +218,10 @@ node host-patch/apply.mjs          # dry-run（不写文件）
 ## E 阶段验证记录（2026-12-19）
 
 反向启用端到端实测通过（真实 DSH，dsh-stack 会话）：
-- 候选 `dsh-mobile-use`（全局未启用）加 `dsh.scopeSafe:true` + 用户 allowlist 后 `scopable=true`；
+- 候选 `dsh-mobile-use`（全局未启用）通过面板「允许」写入用户 allowlist 后 `scopable=true`（作者声明要求已取消）；
 - 对当前会话 `on` 启用并重启 DSH：工具数 155→185，30 个 `adb_*` 工具出现在本会话（`restricted=[]`、可正常 tool-call），设置页仍显示未启用；
 - 其它会话（无 on）：`host.effectiveOff=[dsh-mobile-use]`，看不到 adb 工具 —— 证明 baseOff 默认屏蔽、只有 on 的会话放开；
 - 保存/清 on 在无 hmr 时返回 `needsRestart:'no-hmr'`，需重启生效（设计允许的降级路径）；
-- E2E 后已清理临时配置（恢复 package.json、删 allowlist、清 on），功能代码保留。
+- E2E 后已清理临时配置（删 allowlist、清 on），功能代码保留。
+- 2026-12-20 增量：面板「允许」按钮一键写 allowlist（POST /allow-bundle），不再要求插件作者声明 `dsh.scopeSafe`；allowlist 即用户对非模型副作用的显式同意。安全门仍保留结构/平台/兼容校验。
 验证脚本：`E2E-verify.ps1`（纯 ASCII 输出，避免 Windows PowerShell 5.1 的 -File ANSI 编码问题）。
