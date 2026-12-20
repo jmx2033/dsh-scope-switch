@@ -31,6 +31,12 @@ function candidates() {
   // ③ 相对 ROOT 上两级（字面：ROOT/../../resources/app/dsh/node_modules/@deepseek-ai）
   add(path.resolve(ROOT, '..', '..', 'resources', 'app', 'dsh', 'node_modules', '@deepseek-ai'))
   add(path.resolve(ROOT, '..', 'resources', 'app', 'dsh', 'node_modules', '@deepseek-ai'))
+  // ④ manifest.appDsh 作为线索候选（rebase 场景即使跳过"信任"，路径本身仍可能是有效线索）
+  try { add(JSON.parse(fs.readFileSync(MANIFEST, 'utf8')).appDsh) } catch {}
+  // ⑤ 常见非系统盘安装点（D/E 盘 DeepSeek Harness）
+  for (const drv of ['D:', 'E:', 'C:']) {
+    add(path.join(drv + path.sep, 'DeepSeek Harness', 'resources', 'app', 'dsh', 'node_modules', '@deepseek-ai'))
+  }
   return out
 }
 

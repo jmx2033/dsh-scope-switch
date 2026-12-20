@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url'
 import { resolveAppDshNoManifest, getRoots } from './paths.mjs'
 
 const APP_DSH = resolveAppDshNoManifest()
-const { ROOT } = getRoots()
+const { HERE: ROOT } = getRoots()
 const FILES = [
   'dsh-agent-preset-registry/lib/index.js',
   'dsh-scope/lib/index.js',

@@ -46,6 +46,17 @@ const check = (n, c, e) => { const ok = !!c; pass += ok ? 1 : 0; fail += ok ? 0 
   check('make-patches.mjs 假目录生成补丁通（Patch11 前置读假文件）', /patched dsh-app-boot/.test(out) && !/ENOENT|无法定位/.test(out), out.slice(-300))
 }
 
+// 4) rebase 真机 dry-run：当前已打补丁状态应判 patched-kept/same，不得 NEW-SOURCE×11（防数据破坏）
+{
+  let out = ''
+  try {
+    out = execFileSync(process.execPath, ['host-patch/rebase.mjs'], { cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (e) { out = (e.stdout || '') + (e.stderr || '') }
+  const newSrc = /NEW-SOURCE=(\d+)/.exec(out)
+  check('rebase dry-run 无误判 NEW-SOURCE（当前已打补丁应 0）', newSrc && newSrc[1] === '0', out.slice(-200))
+  check('rebase dry-run 识别 patched-kept（ROOT 指向 host-patch 目录）', /patched-kept dsh-app-boot/.test(out), out.slice(0, 200))
+}
+
 fs.rmSync(T, { recursive: true, force: true })
 console.log(`SUMMARY pass=${pass} fail=${fail}`)
 process.exitCode = fail ? 1 : 0
