@@ -108,9 +108,12 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
   if (ledger.selectedUnknown) reasons.push("selected-unknown");
   if (ledger.idless) reasons.push("prior-idless");
   if (ledger.opaque) reasons.push("prior-opaque");
-  let dir, manifest, pkgName, patchPaths;
+  let dir, linkDir, manifest, pkgName, patchPaths;
   try {
-    dir = realpathSync(resolveBundleDir(binName, bundleKey, context.installAnchor, context.dir));
+    // 保留未 realpath 的包入口路径：junction 包（如 profile/node_modules/x → D:\...）从真实目录 require 包名会 MODULE_NOT_FOUND，
+    // 必须从 profile 里的入口路径解析 name；rel 基准仍用真实目录（见 name-outside-package 检查）。
+    linkDir = resolveBundleDir(binName, bundleKey, context.installAnchor, context.dir);
+    dir = realpathSync(linkDir);
     manifest = readProfileManifest(binName, dir);
     pkgName = manifest.name;
     if (typeof pkgName !== "string" || deny.selfKeys.has(pkgName) || deny.names.has(pkgName)) return { eligible: false, reasons: ["protected"] };
@@ -139,7 +142,7 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
         if (bare === void 0 || bare !== pkgName) { reasons.push("foreign-name"); continue; }
         if (deny.names.has(bare) || deny.selfKeys.has(bare)) { reasons.push("protected"); continue; }
         try {
-          const resolved = createRequire(join(dir, "package.json")).resolve(row.name);
+          const resolved = createRequire(join(linkDir || dir, "package.json")).resolve(row.name);
           const rel = relative(realpathSync(dir), realpathSync(resolved));
           if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) { reasons.push("name-outside-package"); continue; }
         } catch (e) { reasons.push("name-outside-package"); continue; }
