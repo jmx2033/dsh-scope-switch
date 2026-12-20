@@ -209,4 +209,3 @@ test('复审：rollback provisional-changed 事件类型与 SSE 广播', async (
     assert.ok(names.includes('host-plugins/provisional-changed'), 'rollback 应发 host-plugins/provisional-changed（不是 agent-preset/effective-saved）')
   } finally { if (orig === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = orig }
 })
-
