@@ -6,15 +6,14 @@ import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..')
+import { getRoots, getResources } from './paths.mjs'
+const { HERE, ROOT } = getRoots()
 const APPLY = process.argv.includes('--apply')
 const PROFILE_DIR = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
 const PKG = path.join(PROFILE_DIR, 'package.json')
 const NM_LINK = path.join(PROFILE_DIR, 'node_modules', '@local', 'dsh-scope-switch')
-const RES = 'D:\\DeepSeek Harness\\resources'
-const ASAR = path.join(RES, 'app.asar')
-const BAK = path.join(RES, 'app.asar.bak-scope-20261217')
+let RES = '', ASAR = '', BAK = null
+try { const r = getResources(); RES = r.RES; ASAR = r.ASAR; BAK = r.BAK } catch (e) { console.warn('[rollback] resources 定位失败（dry-run 可继续）: ' + e.message) }
 const PKG_BACKUP = path.join(HERE, 'backup', 'profile-package.json')
 
 console.log(`mode=${APPLY ? 'apply' : 'dry-run'}`)

@@ -11,9 +11,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { APP_DSH, getRoots } from './paths.mjs'
 
-const ROOT = path.resolve('host-patch')
+const { HERE: ROOT } = getRoots()
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'))
+const appDsh = APP_DSH()
 let prevMap = {}
 try {
   const pj = path.join(ROOT, 'deployed-previous.json')
@@ -30,7 +32,7 @@ const plans = []
 let refused = 0
 for (const f of manifest.files) {
   if (f.missing) continue
-  const target = path.join(manifest.appDsh, ...f.rel.split('/'))
+  const target = path.join(appDsh, ...f.rel.split('/'))
   const orig = fs.readFileSync(path.join(ROOT, 'original', ...f.rel.split('/')))
   const cur = fs.existsSync(target) ? fs.readFileSync(target) : null
   const curSha = cur ? sha(cur) : 'missing'

@@ -14,9 +14,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { resolveAppDshNoManifest, getRoots } from './paths.mjs'
 
-const APP_DSH = process.env.DSH_APP_DSH || 'D:\\DeepSeek Harness\\resources\\app\\dsh\\node_modules\\@deepseek-ai'
-const ROOT = path.resolve('host-patch')
+const APP_DSH = resolveAppDshNoManifest()
+const { ROOT } = getRoots()
 const FILES = [
   'dsh-agent-preset-registry/lib/index.js',
   'dsh-scope/lib/index.js',

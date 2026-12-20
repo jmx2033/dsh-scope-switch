@@ -1,8 +1,9 @@
 // 生成宿主补丁文件（host-patch/patched/...）。只读 host-patch/original，不碰安装目录。
 import fs from 'node:fs'
 import path from 'node:path'
+import { APP_DSH as resolveAppDsh, getRoots } from './paths.mjs'
 
-const ROOT = path.resolve('host-patch')
+const { HERE: ROOT } = getRoots()
 const readOrig = (rel) => fs.readFileSync(path.join(ROOT, 'original', ...rel.split('/')), 'utf8')
 const writePatched = (rel, text) => {
   const p = path.join(ROOT, 'patched', ...rel.split('/'))
@@ -235,7 +236,7 @@ const mustUnique = (s, old1, new1, label) => {
 
 // ---------- Patch 11: dsh-app-boot（provisional bundle 预载；单一真源 patch11-helpers.js） ----------
 {
-  const APP_DSH = 'D:\\DeepSeek Harness\\resources\\app\\dsh\\node_modules\\@deepseek-ai'
+  const APP_DSH = resolveAppDsh()
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_DSH, 'dsh-app-boot', 'package.json'), 'utf8'))
   if (pkg?.dependencies?.['@deepseek-ai/dsh-official-bundles'] === void 0) throw new Error('Patch11 precheck: app-boot lacks official-bundles dependency')
   const obPath = path.join(APP_DSH, 'dsh-official-bundles', 'lib', 'index.js')

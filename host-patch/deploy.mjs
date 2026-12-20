@@ -6,21 +6,19 @@ import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..')
+import { getRoots, getResources } from './paths.mjs'
+const { HERE, ROOT, DEP_SPEC } = getRoots()
 const APPLY = process.argv.includes('--apply')
 const PROFILE_DIR = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
 const PKG = path.join(PROFILE_DIR, 'package.json')
 const NM_LOCAL = path.join(PROFILE_DIR, 'node_modules', '@local')
 const NM_LINK = path.join(NM_LOCAL, 'dsh-scope-switch')
 const PLUGIN_SRC = ROOT
-const RES = 'D:\\DeepSeek Harness\\resources'
-const ASAR = path.join(RES, 'app.asar')
-const BAK = path.join(RES, 'app.asar.bak-scope-20261217')
+let RES = '', ASAR = '', BAK = null
+try { const r = getResources(); RES = r.RES; ASAR = r.ASAR; BAK = r.BAK } catch (e) { console.warn('[deploy] resources 定位失败（ dry-run 可继续）: ' + e.message) }
 const BACKUP_DIR = path.join(HERE, 'backup')
 const PKG_BACKUP = path.join(BACKUP_DIR, 'profile-package.json')
 const DEP_NAME = '@local/dsh-scope-switch'
-const DEP_SPEC = 'link:D:/dsh-plugins/dsh-scope-switch'
 
 const pkgText = fs.readFileSync(PKG, 'utf8')
 const pkg = JSON.parse(pkgText)

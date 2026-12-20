@@ -3,9 +3,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { getRoots, getResources } from './paths.mjs'
 
-const BAK = 'D:\\DeepSeek Harness\\resources\\app.asar.bak-scope-20261217'
-const ROOT = 'D:\\dsh-plugins\\dsh-scope-switch\\host-patch'
+const { HERE: ROOT } = getRoots()
+const { BAK } = getResources()
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const fd = fs.openSync(BAK, 'r')
 const h16 = Buffer.alloc(16); fs.readSync(fd, h16, 0, 16, 0)
@@ -41,9 +42,7 @@ for (const pkg of pkgs) {
   else manifest.files.push({ rel, sha256: h, bytes: buf.length })
   console.log('restored', rel, buf.length, h.slice(0, 12) + '… OK')
 }
-// commands：当前 app 目录的文件仍为原始（未 patch 过），核 manifest 若有/补
-const cmdApp = 'D:\\DeepSeek Harness\\resources\\app\\dsh\\cmd-none'
-// 用 original/ 下的 commands（stage 刚从 app 抓的即为原件），只确保 manifest 一致
+// commands：用 original/ 下的 commands（stage 从 app 抓的即为原件），只确保 manifest 一致
 const cmdRel = 'dsh-commands/lib/index.js'
 const cmdOrig = fs.readFileSync(path.join(ROOT, 'original', ...cmdRel.split('/')))
 const cmdHash = sha(cmdOrig)
