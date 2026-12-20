@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { APP_DSH, getRoots } from './paths.mjs'
+import { diagnose } from './doctor.mjs'
 
 const { HERE: ROOT } = getRoots()
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'))
@@ -63,6 +64,20 @@ for (const f of manifest.files) {
 }
 
 console.log(`[direction=${direction} write=${write}]`)
+// G1 版本锁：写入前诊断（仅 apply 写入方向；restore 走原有校验，不叠版本锁）
+if (write && !restore) {
+  let dg
+  try { dg = diagnose() } catch (e) { console.log('doctor ERR: ' + String(e && e.message || e) + ' — abort'); process.exit(2) }
+  console.log(`[doctor] state=${dg.state} version=${dg.version} locked=${dg.versionOk}`)
+  if (dg.state === 'UPGRADABLE') {
+    console.log('REFUSED: 宿主版本已变（UPGRADABLE）— 必须先 rebase → 人工核对 → make-patches → install；--force-known-foreign 无效。')
+    process.exit(2)
+  }
+  if (dg.state === 'UNKNOWN' && !args.includes('--force-known-foreign')) {
+    console.log('REFUSED: 存在陌生哈希（UNKNOWN）— 受控迁移请显式加 --force-known-foreign。')
+    process.exit(2)
+  }
+}
 for (const p of plans) console.log(p.line)
 if (refused > 0) {
   console.log(`REFUSED: ${refused} file(s) stale/mismatched — nothing written.`)

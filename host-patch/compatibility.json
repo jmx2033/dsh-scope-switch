@@ -1,0 +1,9 @@
+{
+  "note": "宿主版本锁：doctor 用它区分 UPGRADABLE（版本变+哈希陌生）与 UNKNOWN（版本未变+哈希陌生）。宿主升级后必须 rebase → 更新本文件 → make-patches → install。",
+  "appDshVersion": "0.2.2-rc.5",
+  "versionSource": "resources/app/dsh/package.json",
+  "patchSetFingerprint": "7f6cf6a2599bdc66524b29955071f781ab510ab2657994e6fdf310c521291214",
+  "lastVerified": "2026-12-20",
+  "files": 11,
+  "recoveryHint": "UPGRADABLE: 先 node host-patch/rebase.mjs --apply（关 DSH），人工核对后 make-patches，再 dsh:install。UNKNOWN: 确认是受控迁移才用 --force-known-foreign。"
+}
