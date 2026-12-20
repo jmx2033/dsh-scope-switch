@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { APP_DSH, getRoots } from './paths.mjs'
 
 const { HERE: ROOT } = getRoots()
@@ -65,7 +66,7 @@ export function diagnose() {
 }
 
 // CLI 模式：仅当作为主模块运行时打印并 exit（被 import 时不退出）
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const d = diagnose()
     console.log('[doctor] state=' + d.state + ' version=' + d.version + ' (locked=' + d.versionOk + ')')

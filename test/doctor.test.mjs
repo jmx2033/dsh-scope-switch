@@ -93,3 +93,28 @@ test('G1-6: apply --apply 在 UNKNOWN 下默认拒绝，force 放行', () => {
     if (fs.existsSync(bkRoot)) for (const n of fs.readdirSync(bkRoot)) if (!before.has(n)) fs.rmSync(path.join(bkRoot, n), { recursive: true, force: true })
   }
 })
+
+test('G1-7: doctor CLI 在含空格路径下正常输出（fileURLToPath 修复）', () => {
+  // 复制 doctor 运行所需文件到含空格的临时目录
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor space '))
+  const dst = path.join(T, 'host patch')
+  fs.mkdirSync(dst, { recursive: true })
+  for (const p of ['doctor.mjs', 'paths.mjs', 'manifest.json', 'compatibility.json', 'deployed-previous.json']) {
+    fs.copyFileSync(path.join(ROOT, p), path.join(dst, p))
+  }
+  for (const sub of ['original', 'patched']) {
+    const src = path.join(ROOT, sub)
+    if (!fs.existsSync(src)) continue
+    const dstdir = path.join(dst, sub)
+    fs.mkdirSync(dstdir, { recursive: true })
+    const copyDir = (s, d) => { for (const e of fs.readdirSync(s, { withFileTypes: true })) { const sp = path.join(s, e.name), dp = path.join(d, e.name); if (e.isDirectory()) { fs.mkdirSync(dp, { recursive: true }); copyDir(sp, dp) } else fs.copyFileSync(sp, dp) } }
+    copyDir(src, dstdir)
+  }
+  try {
+    let out = '', code = 0
+    try { out = execFileSync(process.execPath, ['doctor.mjs'], { cwd: dst, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }
+    catch (e) { out = (e.stdout || '') + (e.stderr || ''); code = e.status ?? 1 }
+    assert.match(out, /\[doctor\] state=/, '含空格路径下应打印 state，不能静默 exit 0')
+    assert.equal(code, 0) // 复制的是已打补丁的原件哈希，真机 APP_DSH 仍 PATCHED
+  } finally { fs.rmSync(T, { recursive: true, force: true }) }
+})
