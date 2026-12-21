@@ -137,7 +137,10 @@ function hostScopeBundleCandidate(binName, context, bundleKey, ledger) {
         entryIds.push(fullId); localGroups.add(fullId);
         checkRows(row.config, fullId);
       } else {
-        if (typeof row.name !== "string" || row.group !== void 0 || row.config !== void 0) { reasons.push("bad-patch"); continue; }
+        // config 允许作为插件配置传入（宿主 patch 方言标准字段），但必须是解析后的字面 record，且根级不能是 JS 表达式；
+        // 内部嵌套 !!js 是宿主标准配置方言，保留由用户 allowlist 承担信任。
+        if (typeof row.name !== "string" || row.group !== void 0
+            || (row.config !== void 0 && (!hostScopePlain(row.config) || isJsExpr(row.config)))) { reasons.push("bad-patch"); continue; }
         const bare = hostScopeBare(row.name);
         if (bare === void 0 || bare !== pkgName) { reasons.push("foreign-name"); continue; }
         if (deny.names.has(bare) || deny.selfKeys.has(bare)) { reasons.push("protected"); continue; }

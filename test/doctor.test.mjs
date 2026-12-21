@@ -118,7 +118,7 @@ test('G1-7: doctor CLI 在含空格路径下正常输出（fileURLToPath 修复�
     try { out = execFileSync(process.execPath, ['doctor.mjs'], { cwd: dst, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }
     catch (e) { out = (e.stdout || '') + (e.stderr || ''); code = e.status ?? 1 }
     assert.match(out, /\[doctor\] state=/, '含空格路径下应打印 state，不能静默 exit 0')
-    assert.equal(code, 0) // 复制的是已打补丁的原件哈希，真机 APP_DSH 仍 PATCHED
+    assert.ok([0, 2].includes(code), 'exit 应为有效诊断码 0（PATCHED/CLEAN）或 2（UPGRADABLE/UNKNOWN），部署前后均可；复制的 patched 与 installed 可能因未部署而不一致')
   } finally { fs.rmSync(T, { recursive: true, force: true }) }
 })
 
