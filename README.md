@@ -172,7 +172,7 @@ npm run dsh:install    # = doctor 预检 → deploy.mjs --apply（唯一写入�
 
 ```powershell
 cd D:\dsh-plugins\dsh-scope-switch
-# 插件单测（78 项：10 个 test 文件；无需 DSH 运行；只在临时目录写，不动真实配置）
+# 插件单测（79 项：10 个 test 文件；无需 DSH 运行；只在临时目录写，不动真实配置）
 node --test test/*.test.mjs
 
 # 宿主补丁探针（真实 cordis/Loader + 临时 @probe/plugin-a|b + mock scopeSwitch；隔离）
