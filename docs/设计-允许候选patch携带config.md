@@ -1,4 +1,4 @@
-# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v7 — 待审
+# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v8 — 待审
 
 > 目标：`@local/dsh-ayu`（全局启用的核心人格插件）改为全局未启用后，能按工作区/会话反向启用。
 > 前置已完成（实测）：移除 profile 幽灵 bundle `dsh-doubao-director` 后 ledger 干净；`ayu-dialog-binding` 已成功反向启用（allow→on→工具在本会话可见、其它会话屏蔽、热更新无需重启）。
@@ -45,9 +45,13 @@
 
 在 PowerShell 中执行以下步骤（工作目录 = 插件根）：
 
-1. **改源码前先验证信任锚**：用当前（未改的）tracked 源码重新生成一次并比对 installed：
+1. **改源码前先验证信任锚**：make-patches 的基底是 gitignore 的 `original/`，信任链起点是它必须与 tracked `manifest.json` 对应 sha256 一致（fail-closed）。先校验，再用当前（未改的）tracked 源码重新生成一次并比对 installed：
    ```powershell
+   # 校验 original 基底（Node 读 manifest 原件哈希 + 算 original 实际哈希，不一致即 throw）
+   node --input-type=module -e "import { readFileSync } from 'node:fs'; import { createHash } from 'node:crypto'; const m=JSON.parse(readFileSync('host-patch/manifest.json','utf8')); const f=m.files.find(x=>x.rel==='dsh-app-boot/lib/index.js'); const h=createHash('sha256').update(readFileSync('host-patch/original/dsh-app-boot/lib/index.js')).digest('hex'); if(f.sha256!==h) throw new Error('original/manifest sha mismatch: '+h+' != '+f.sha256); console.log('original/manifest OK')"
+   if ($LASTEXITCODE -ne 0) { throw "original 基底校验失败" }
    node host-patch/make-patches.mjs
+   if ($LASTEXITCODE -ne 0) { throw "make-patches 失败（信任锚生成）" }
    $appboot = (Get-FileHash 'host-patch/patched/dsh-app-boot/lib/index.js' -Algorithm SHA256).Hash.ToLower()
    ```
    由 Node 取 installed 路径（避免 PowerShell 拼接错误；APP_DSH() 来自 paths.mjs，与 make-patches/apply 同一解析目标）：
@@ -71,6 +75,7 @@
 3. 重新生成并比对整树：
    ```powershell
    node host-patch/make-patches.mjs
+   if ($LASTEXITCODE -ne 0) { throw "make-patches 失败（变更后生成），不得用残留旧 patched 比对" }
    $snapAfter = Join-Path $env:TEMP 'scope-switch-patched-after.txt'
    $base = (Resolve-Path host-patch/patched).Path
    Get-ChildItem host-patch/patched -Recurse -File | ForEach-Object {
@@ -79,7 +84,7 @@
    } | Sort-Object | Set-Content $snapAfter
    $diff = Compare-Object (Get-Content $snapBefore) (Get-Content $snapAfter)
    ```
-   要求：`$diff` 中**只有** `dsh-app-boot/lib/index.js` 那一行（路径集合一致、仅该内容哈希变化）；其余文件哈希逐一相同。对 app-boot 再做文本 diff，确认只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部，必须确保其它产物无意外变化）。
+   验收（单文件内容变化会产生两条 Compare-Object 记录：旧、新各一条）：`$diff` 的记录必须**恰好两条**，且两条的**路径部分**（每行 hash 前的相对路径）都等于 `dsh-app-boot/lib/index.js`——即正反各一条、无其它路径差异；路径集合一致、其它文件哈希逐一相同。对 app-boot 再做文本 diff，确认只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部，必须确保其它产物无意外变化）。
 
 4. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）。
 
