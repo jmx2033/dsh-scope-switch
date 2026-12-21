@@ -1,6 +1,6 @@
 {
   "name": "dsh-scope-switch",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "按工作区/会话屏蔽 host 插件（工具/命令/提示与上下文注入/技能）并提供会话 preset 行作用域开关",
   "type": "module",
   "main": "lib/index.js",

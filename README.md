@@ -234,10 +234,10 @@ node host-patch/apply.mjs          # dry-run（不写文件）
 ## 仓库说明
 
 - 本仓库**不包含** `host-patch/original/`、`host-patch/original-extra/`、`host-patch/patched/`、`host-patch/backups*/`、`node_modules/`（本机安装版 DSH 快照/依赖，`.gitignore` 排除）；本地用 `stage.mjs` + `make-patches.mjs` 从已安装 DSH 生成。
-- 本次发布版本 **0.1.1**（tag `v0.1.1`）。修复两个高严重度 BUG：
-  - BUG「模型请求硬失败 `unknown prompt variable "{{model}}"` / `registered variables: (none)`」：宿主补丁按 owner 过滤变量时豁免运行时变量 `provider`/`model`；`host-patch/patched/dsh-system-prompt` 与 `host-patch/make-patches.mjs` 同源修改；预热可重试（`inject(['pluginManager'])`）。
-  - BUG「工具/技能被整体屏蔽（移除 140 个工具、模型输出原始 `<tool_calls>`、工具数归零）」：`selectedUnknown` 期间不施加宿主屏蔽（`baseOff = []`）；`loadedOwners` 只从真实未选中的 bundle 计算，不再把 `@deepseek-ai/dsh-tools` 等内部实现包当 off；对应回归测试包含内部实现包与预热迟到场景。
-  - 历史版本 `0.1.0`（tag `v0.1.0`）早于上述修复，重装/回退时不要使用它。
+- 本次发布版本 **1.0.0**（tag `v1.0.0`）。在 0.1.1 基础上完成**发布就绪**：路径可移植化（paths.mjs + 6 脚本去硬编码 / G0）、宿主版本锁与 doctor 四态诊断（G1）、npm 一键脚本与发布指南（G2）、`/state` 的 `host.provisional` 嵌套视图与 off 集合防事故回归（G3）、发布自检清单（G4）；新增面板「允许」按钮（全局未启用 bundle 可按会话启用）、宿主改配置热更新（不再需要重启）。
+- 历史版本 `0.1.1` / `0.1.0`：0.1.1 修复两个高严重度 BUG；0.1.0 早于上述修复，重装/回退时不要使用。两个 BUG 详情：
+  - BUG「模型请求硬失败 `unknown prompt variable "{{model}}"` / `registered variables: (none)`」：宿主补丁按 owner 过滤变量时豁免运行时变量 `provider`/`model`；`host-patch/patched/dsh-system-prompt` 与 `host-patch/make-patches.mjs` 同步。
+  - BUG「工具/技能被整体屏蔽（移除 140 个工具）」：`selectedUnknown` 期间不施加宿主屏蔽（`baseOff = []`）；`loadedOwners` 只从真实未选中的 bundle 计算，不再把 `@deepseek-ai/dsh-tools` 等内部实现包当 off；对应回归测试含内部实现包与预热迟到场景。
   - 本机部署记录：`host-patch/apply.mjs` 已写入当前 `patched` 并重启宿主验证（`host.inheritedOff=[]`、`host.effectiveOff=[]`、真实请求 `request/header.tools=140`）；复现与防复发规则见 `D:/dsh-plugins/postmortems/2026-12-18-*.md` 与 `D:/dsh-plugins/AGENTS.md`。
 - 设计/审查记录在 `docs/`；实现与验证证据在 `prototype/*-output.txt`、`host-patch/verify-*-output.txt`。
 
