@@ -20,18 +20,29 @@
 - 仅放宽"普通行可带合法 config object"，与宿主原生 patch 对齐。
 
 ## 3. 安全性论证
-- 不放宽：任意字段（白名单仍只允许 id/name/group/config）、JS 表达式、包身份、id 冲突、allowlist。
+- **表达式边界（明确）**：
+  - 结构字段（row 的 `id`/`name`/`group`）的 JS 表达式仍拒（`isJsExpr(row.name/id/group)` → bad-patch/js-expression）；
+  - `config` **根级**是 JS 表达式（`config: !!js "..."`）仍拒（`isJsExpr(row.config)` → bad-patch）；
+  - `config` **内部嵌套**的 `!!js` 值（如 `enabled: !!js "..."`、`disabled: !!js ...`）**保留**——这是宿主标准 config 方言（dsh-base 35 处 config 中的 disabled 等），由**用户 allowlist opt-in 承担信任**：只有用户显式「允许」该 bundle 后它才被装载，嵌套表达式才生效。安全门只保证结构合法与来源真实，不审查用户已信任插件的 config 内容。
+- 不放宽：任意字段（白名单仍只允许 id/name/group/config）、结构字段与 config 根级 JS 表达式、包身份 realpath、id 冲突、allowlist。
 - config 只作为插件自身配置传入，不参与 loader 装配结构（entry id/name/group 才是结构），允许 config object 不改变"候选必须解析到该包目录内"的核心约束。
-- 与宿主方言一致：宿主自己大量用 config，我们允许它只是"看得懂宿主能看懂的东西"。
+- 与宿主方言一致：宿主自己大量用 config 与嵌套表达式，我们允许它只是"看得懂宿主能看懂的东西"，信任边界由用户 allowlist 把守。
 
 ## 4. 验证计划
-1. 助手探针（allow-helper-probe 扩充）：正例——普通行带合法 config object（含嵌套 !!js 值）→ 配合 allowlist eligible；负例——config 为 null/标量/数组/根级 !!js 表达式 → bad-patch；交叉负例——带合法 config 但 disallowed-field / foreign-id / foreign-name / name-outside-package 仍分别拒绝；保留原有字段白名单负例。
+1. 助手探针（allow-helper-probe 扩充，**经宿主 YAML `load` 路径构造 patch 行**，而非手写 JS 对象）：正例——普通行带合法 config object（含嵌套 `!!js` 值，用 `!!js` 字面量经 load 解析）→ 配合 allowlist eligible；负例——config 为 null/标量/数组/根级 `!!js` 表达式 → bad-patch；交叉负例——带合法 config 但 disallowed-field / foreign-id / foreign-name / name-outside-package 仍分别拒绝；保留原有字段白名单负例。通过真实解析证明"根级 `!!js` 拒、嵌套 `!!js` 保留"的不同处理。
 2. 实测：dsh-ayu 从 selected 移除后，候选 reasons 从 `bad-patch` 变为只剩 `no-user-ack`；allow→on→人格注入/工具按会话生效。
 3. 真机：dsh-ayu 全局未启用，当前会话 on 生效、其它会话不注入；设置页仍显示未启用。
-4. 回归：精确命令 `node --test test/*.test.mjs`（实跑数为准，当前 82：10 文件）+ 8 个 `prototype/*-probe.mjs`（逐个跑，记录 pass/fail）+ `node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
+4. 回归：精确命令 `node --test test/*.test.mjs`（实跑数为准，当前 82：10 文件）；探针**全量执行** `for f in prototype/*-probe.mjs; do node "$f"; done`（当前 16 个探针文件，逐个记录 pass/fail，不只挑 8 个）；`node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
 
-## 5. 部署
-patch11-helpers.js 单一真源 → make-patches → 核对生成物 → 更新 deployed-previous → 关 DSH → apply → 重启（宿主补丁改动）。
+## 5. 部署（精确步骤）
+1. 改单一真源 `host-patch/patch11-helpers.js`（checkRows 条件）；
+2. `node host-patch/make-patches.mjs` 重新生成，逐字核对 `host-patch/patched/dsh-app-boot/lib/index.js` 内含新条件、且仅此一处变化；
+3. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）；
+4. 取当前 installed app-boot 的 SHA-256（`Get-FileHash ... -Algorithm SHA256`），加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）；
+5. `node host-patch/apply.mjs` dry-run，确认 app-boot `prevMatch=true`、无 STALE-REFUSED；
+6. **关闭 DSH**（所有进程归 0）；
+7. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot；
+8. 重启 DSH，真机验证（§4.3）。
 
 ## 6. 结论待审
 ① 根因是否成立（dsh-ayu config→bad-patch、宿主原生 patch 普遍用 config）；② 放宽是否安全（config 仅 object、其它边界不变）；③ 验证计划是否充分；④ 结论：可实施 / 先改。
