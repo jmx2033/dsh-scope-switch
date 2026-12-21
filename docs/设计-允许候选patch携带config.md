@@ -1,4 +1,4 @@
-# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v4 — 待审
+# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v5 — 待审
 
 > 目标：`@local/dsh-ayu`（全局启用的核心人格插件）改为全局未启用后，能按工作区/会话反向启用。
 > 前置已完成（实测）：移除 profile 幽灵 bundle `dsh-doubao-director` 后 ledger 干净；`ayu-dialog-binding` 已成功反向启用（allow→on→工具在本会话可见、其它会话屏蔽、热更新无需重启）。
@@ -42,13 +42,14 @@
 
 ## 5. 部署（精确步骤）
 1. 改单一真源 `host-patch/patch11-helpers.js`（checkRows 条件）；
-2. `node host-patch/make-patches.mjs` 重新生成；**逐字核对 `host-patch/patched/` 整棵生成树的差异**——逐文件 diff 确认只有 `dsh-app-boot/lib/index.js` 变化、且只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部文件，必须确保其它 patched 产物无意外变化）；
-3. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）；
-4. 取当前 installed app-boot 的 SHA-256（`Get-FileHash ... -Algorithm SHA256`），**先验证它匹配已审查的旧生成物哈希**（即当前 HEAD 生成的 app-boot sha256，或 git 历史中已登记的旧 patched 哈希）——确认它是我们此前部署的可信版本，而非任意被改动内容；只有验证通过才加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）。否则 `prevMatch=true` 会自我确认、失去来源可信性；
-5. `node host-patch/apply.mjs` dry-run，确认 app-boot `prevMatch=true`、无 STALE-REFUSED；
-6. **关闭 DSH**（所有进程归 0）；
-7. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot；
-8. 重启 DSH，真机验证（§4.3）。
+2. **生成前先保存可信基线快照**：`patched/` 被 .gitignore 忽略、普通 git diff 无法判定整树差异，故运行 make-patches 前先对 `host-patch/patched/` 逐文件记录「相对路径 + SHA256」快照（PowerShell：`Get-ChildItem host-patch/patched -Recurse -File | ForEach-Object { [相对路径] + ' ' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() } | Sort-Object | Set-Content <临时文件>`），至少单独记下旧 `dsh-app-boot/lib/index.js` 的 SHA256（记为 OLD_APPBOOT_SHA）。此快照即"已审查旧生成物"基线。
+3. `node host-patch/make-patches.mjs` 重新生成；生成后按同一方式再取一份逐文件+SHA256 快照，与步骤 2 基线比较：**完整路径集合必须一致**，且**只有 `dsh-app-boot/lib/index.js` 的哈希改变**，其余文件哈希逐一相同；对 app-boot 再做文本 diff，确认只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部文件，必须确保其它 patched 产物无意外变化）。
+4. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）。
+5. 取当前 installed app-boot 的 SHA-256（`Get-FileHash ... -Algorithm SHA256`），**先验证它等于步骤 2 的 OLD_APPBOOT_SHA**（即生成前那份已审查旧生成物哈希）——确认 installed 是我们此前部署的可信版本，而非任意被改动内容；只有相等才把该哈希加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）。否则 `prevMatch=true` 会自我确认、失去来源可信性；
+6. `node host-patch/apply.mjs` dry-run，确认 app-boot `prevMatch=true`、无 STALE-REFUSED；
+7. **关闭 DSH**（所有进程归 0）；
+8. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot；
+9. 重启 DSH，真机验证（§4.3）。
 
 ## 6. 结论待审
 ① 根因是否成立（dsh-ayu config→bad-patch、宿主原生 patch 普遍用 config）；② 放宽是否安全（config 仅 object、其它边界不变）；③ 验证计划是否充分；④ 结论：可实施 / 先改。
