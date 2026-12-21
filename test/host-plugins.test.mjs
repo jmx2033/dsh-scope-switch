@@ -312,25 +312,73 @@ test('G3-1: 无禁用配置时 /state 的 host.inheritedOff/effectiveOff 均为 
   assert.deepEqual(out.body.host.provisional.desired, [])
 })
 
-test('G3-2: 预热迟到（pluginManager 暂缺）期间 baseOff 为空，不屏蔽任何 owner', async () => {
+test('G3-2: 预热迟到→恢复后，无禁用配置 off 仍为 []（等待预热 promise 完成）', async () => {
   const dir = mk()
-  let pm
-  const ctx = { get: (n) => n === 'pluginManager' ? pm : undefined, emit: () => {}, provide: () => {}, inject: () => {} }
+  let pm, injectCb
+  const ctx = {
+    get: (n) => n === 'pluginManager' ? pm : undefined,
+    emit: () => {}, provide: () => {},
+    inject: (deps, cb) => { if (Array.isArray(deps) && deps.includes('pluginManager')) injectCb = cb },
+  }
   const svc = pluginApply(ctx)
-  // pm 未就绪时调用 hostOffForSession —— 必须为空（unknown 期间不屏蔽）
-  const off1 = svc.hostOffForSession('s1')
-  assert.deepEqual(off1, [], 'pluginManager 迟到期间 off 必须为空')
-  // pm 就绪后（不写任何禁用配置）仍为空
-  pm = { listBundles: async () => [{ name: '@deepseek-ai/dsh-tools', enabled: true }], scopeCandidates: async () => [] }
-  const off2 = svc.hostOffForSession('s1')
-  assert.deepEqual(off2, [], '恢复后无禁用配置 off 仍为空')
+  // 1) pm 未就绪：off 必须空（unknown 期间不屏蔽）
+  assert.deepEqual(svc.hostOffForSession('s1'), [], 'pm 迟到期间 off=[]')
+  // 2) pm 就绪，模拟恢复：注入回调触发预热，等待 promise 完成
+  pm = { listBundles: async () => [{ name: '@deepseek-ai/dsh-tools', enabled: true }], scopeCandidates: async () => [{ bundleKey: '@deepseek-ai/dsh-tools', selected: true, installed: true }] }
+  assert.equal(typeof injectCb, 'function', 'apply 应注册 pluginManager inject 回调')
+  injectCb()
+  // 等待预热 promise（scopeStatus 内部 scopePreheat）完成：轮询直到 desired 反映 ready，最多 20 次
+  for (let i = 0; i < 20; i++) {
+    const st = svc.hostState ? svc.hostState() : null
+    if (st && st.selected && st.selected.includes('@deepseek-ai/dsh-tools')) break
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  // 恢复后无禁用配置：off 仍为空
+  assert.deepEqual(svc.hostOffForSession('s1'), [], '预热恢复且无禁用配置时 off 应仍为 []')
 })
 
-test('G3-3: 内部实现包存在但只有未启用 bundle 的 owner 进 off（policy 层）', () => {
-  // 模拟预热结果：loadedOwners 只含真实 bundle 的 owner，内部实现包不在其中
-  const baseOff = ['@local/disabled-one'] // 只有未启用 bundle 的 owner
-  const off = resolveHostOff({ baseOff, workspace: undefined, session: undefined })
-  assert.ok(off.includes('@local/disabled-one'), '未启用 bundle 的 owner 应进 off')
-  assert.ok(!off.includes('@deepseek-ai/dsh-tools'), '内部实现包不能进 off（它不在 baseOff 里）')
-  assert.ok(!off.includes('@deepseek-ai/dsh-skill'), '内部实现包不能进 off')
+test('G3-3: 真实 pluginManager fixture 下内部实现包不进 off、只有未启用 bundle owner 进 off', async () => {
+  const prev = process.env.DSH_HOME
+  const dir = mk()
+  process.env.DSH_HOME = dir
+  // 写 config：hostPlugins.sessions.s1.on 含未启用 bundle token → scopeStatus.desired 含它
+  fs.mkdirSync(path.join(dir, 'plugin-scope'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'plugin-scope', 'config.json'), JSON.stringify({
+    version: 1, workspaces: {}, sessions: {},
+    hostPlugins: { workspaces: { w1: { off: [], on: ['@local/disabled-one'] } }, sessions: {} },
+  }))
+  const pm = {
+    listBundles: async () => [
+      { name: '@deepseek-ai/dsh-tools', enabled: true },   // 内部实现包
+      { name: '@deepseek-ai/dsh-skill', enabled: true },   // 内部实现包
+      { name: '@local/disabled-one', enabled: false },     // 未启用 bundle
+    ],
+    scopeCandidates: async () => [
+      { bundleKey: '@deepseek-ai/dsh-tools', selected: true, installed: true, eligible: true },
+      { bundleKey: '@deepseek-ai/dsh-skill', selected: true, installed: true, eligible: true },
+      { bundleKey: '@local/disabled-one', selected: false, installed: true, eligible: true, reasons: ['no-user-ack'] },
+    ],
+    scopeOwners: (k) => ({ entryIds: [], ownerKeys: [k], eligible: true }),
+    scopeProfileContext: () => ({ home: dir }),
+  }
+  let injectCb
+  const ctx = {
+    get: (n) => n === 'pluginManager' ? pm : (n === 'profileContext' ? { home: dir } : undefined),
+    emit: () => {}, provide: () => {},
+    inject: (deps, cb) => { if (Array.isArray(deps) && deps.includes('pluginManager')) injectCb = cb },
+  }
+  try {
+    const svc = pluginApply(ctx)
+    if (typeof injectCb === 'function') injectCb()
+    for (let i = 0; i < 20; i++) {
+      const st = svc.hostState ? svc.hostState() : null
+      if (st && st.selected && st.selected.includes('@deepseek-ai/dsh-tools') && st.ignoreScope === false) break
+      await new Promise((r) => setTimeout(r, 5))
+    }
+    const st = svc.hostState(); console.log('DBG scopeStatus', JSON.stringify({selectedKeys:st.selectedKeys,desired:st.desired,loaded:st.loaded,loadedOwners:st.loadedOwners,desiredOwners:st.desiredOwners,selectedUnknown:st.selectedUnknown}));
+    const off = svc.hostOffForSession('s1')
+    assert.ok(off.includes('@local/disabled-one'), '未启用 bundle owner 应进 off')
+    assert.ok(!off.includes('@deepseek-ai/dsh-tools'), '内部实现包 dsh-tools 不能进 off')
+    assert.ok(!off.includes('@deepseek-ai/dsh-skill'), '内部实现包 dsh-skill 不能进 off')
+  } finally { if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev }
 })
