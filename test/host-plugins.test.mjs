@@ -286,6 +286,7 @@ else process.env.DSH_HOME = prevHome
 // ===== G3 防事故探针（对应 2026-12-18-tool-mask-owner-mismatch 复盘）=====
 test('G3-1: 无禁用配置时 /state 的 host.inheritedOff/effectiveOff 均为 []', async () => {
   const dir = mk()
+const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
   const ctx = {
     get: (n) => {
       if (n === 'profileContext') return { home: dir }
@@ -310,10 +311,13 @@ test('G3-1: 无禁用配置时 /state 的 host.inheritedOff/effectiveOff 均为 
   assert.deepEqual(out.body.host.effectiveOff, [])
   assert.ok(out.body.host.provisional, 'host.provisional 嵌套视图应存在')
   assert.deepEqual(out.body.host.provisional.desired, [])
+  if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
+  if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
 })
 
 test('G3-2: 预热迟到→恢复后，无禁用配置 off 仍为 []（等待预热真正完成）', async () => {
   const dir = mk()
+const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
   let pm, injectCb
   const ctx = {
     get: (n) => n === 'pluginManager' ? pm : undefined,
@@ -333,6 +337,8 @@ test('G3-2: 预热迟到→恢复后，无禁用配置 off 仍为 []（等待预
   }
   assert.ok(ready, '预热必须真正完成（selected 恢复且 ignoreScope=false），不能用 unknown 状态蒙混')
   assert.deepEqual(svc.hostOffForSession('s1'), [], '预热恢复且无禁用配置时 off 应仍为 []')
+  if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
+  if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
 })
 
 test('G3-3: 真实 loader 内部实现包存在但只有未启用 bundle owner 进 off', async () => {

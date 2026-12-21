@@ -13,9 +13,9 @@
 - 在 `hostScopeBundleCandidate` 的 `checkRows` 普通行分支，允许 `config` 字段存在，但校验其形态为 plain object（非数组、非 null、非 JS 表达式），与宿主 patch 方言一致：
   ```
   if (typeof row.name !== "string" || row.group !== void 0
-      || (row.config !== void 0 && !hostScopePlain(row.config) || isJsExpr(row.config))) { reasons.push("bad-patch"); continue; }
+      || (row.config !== void 0 && (!hostScopePlain(row.config) || isJsExpr(row.config)))) { reasons.push("bad-patch"); continue; }
   ```
-  - `hostScopePlain` 是 helper 已有的 plain-object 判定（line 10 附近）。
+  - `hostScopePlain` 是 helper 已有的判定：`o !== null && typeof o === "object" && !Array.isArray(o)`（即"解析后的字面 record"，非 null、非数组；不强制原型为 Object.prototype）。候选来自 YAML/JSON 解析，config 必为字面 record，故足够；嵌套 `!!js` 值是宿主标准 config 方言（如 dsh-base 的 disabled 表达式），`isJsExpr(row.config)` 只检查 config 本身是否为根级 JS 表达式，不拒绝嵌套值。
 - 保留：id/name/group 的 JS 表达式拒绝、字段白名单（id/name/group/config）、foreign-id/foreign-name、包身份 realpath、平台/兼容、allowlist——安全边界不降。
 - 仅放宽"普通行可带合法 config object"，与宿主原生 patch 对齐。
 
@@ -25,10 +25,10 @@
 - 与宿主方言一致：宿主自己大量用 config，我们允许它只是"看得懂宿主能看懂的东西"。
 
 ## 4. 验证计划
-1. 助手探针：新增"普通行带合法 config object → eligible（配合 allowlist）"正例；"普通行带 config 为 JS 表达式/数组 → bad-patch"负例；保留原有字段白名单/foreign-id 负例。
+1. 助手探针（allow-helper-probe 扩充）：正例——普通行带合法 config object（含嵌套 !!js 值）→ 配合 allowlist eligible；负例——config 为 null/标量/数组/根级 !!js 表达式 → bad-patch；交叉负例——带合法 config 但 disallowed-field / foreign-id / foreign-name / name-outside-package 仍分别拒绝；保留原有字段白名单负例。
 2. 实测：dsh-ayu 从 selected 移除后，候选 reasons 从 `bad-patch` 变为只剩 `no-user-ack`；allow→on→人格注入/工具按会话生效。
 3. 真机：dsh-ayu 全局未启用，当前会话 on 生效、其它会话不注入；设置页仍显示未启用。
-4. 回归：全套 82+ + 8 探针 + apply dry-run。
+4. 回归：精确命令 `node --test test/*.test.mjs`（实跑数为准，当前 82：10 文件）+ 8 个 `prototype/*-probe.mjs`（逐个跑，记录 pass/fail）+ `node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
 
 ## 5. 部署
 patch11-helpers.js 单一真源 → make-patches → 核对生成物 → 更新 deployed-previous → 关 DSH → apply → 重启（宿主补丁改动）。
