@@ -281,3 +281,56 @@ if (prevHome === undefined) delete process.env.DSH_HOME
 else process.env.DSH_HOME = prevHome
 }
 })
+
+
+// ===== G3 防事故探针（对应 2026-12-18-tool-mask-owner-mismatch 复盘）=====
+test('G3-1: 无禁用配置时 /state 的 host.inheritedOff/effectiveOff 均为 []', async () => {
+  const dir = mk()
+  const ctx = {
+    get: (n) => {
+      if (n === 'profileContext') return { home: dir }
+      if (n === 'pluginManager') return { listBundles: async () => [], scopeCandidates: async () => [], scopeProfileContext: () => ({ home: dir }), scopeOwners: (k) => ({ ownerKeys: [k] }) }
+      return undefined
+    },
+    emit: () => {}, provide: () => {}, inject: () => {},
+  }
+  const svc = pluginApply(ctx)
+  const handler = createHttpHandler(svc)
+  const url = '/plugins/dsh-scope-switch/state?kind=session&sessionId=s1'
+  // 用内联轻量 req/res（不依赖其它测试的导出）
+  const out = await new Promise((resolve) => {
+    const listeners = {}
+    const req = { method: 'GET', url, headers: { host: 'localhost' }, on: (e, f) => { (listeners[e] ||= []).push(f) } }
+    const res = { statusCode: 200, setHeader() {}, end(s) { resolve({ code: res.statusCode, body: s ? JSON.parse(s) : null }) } }
+    Promise.resolve(handler(req, res)).catch((e) => resolve({ code: 500, body: { error: String(e && e.message || e) } }))
+    setImmediate(() => { for (const f of listeners.end || []) f() })
+  })
+  assert.equal(out.code, 200)
+  assert.deepEqual(out.body.host.inheritedOff, [])
+  assert.deepEqual(out.body.host.effectiveOff, [])
+  assert.ok(out.body.host.provisional, 'host.provisional 嵌套视图应存在')
+  assert.deepEqual(out.body.host.provisional.desired, [])
+})
+
+test('G3-2: 预热迟到（pluginManager 暂缺）期间 baseOff 为空，不屏蔽任何 owner', async () => {
+  const dir = mk()
+  let pm
+  const ctx = { get: (n) => n === 'pluginManager' ? pm : undefined, emit: () => {}, provide: () => {}, inject: () => {} }
+  const svc = pluginApply(ctx)
+  // pm 未就绪时调用 hostOffForSession —— 必须为空（unknown 期间不屏蔽）
+  const off1 = svc.hostOffForSession('s1')
+  assert.deepEqual(off1, [], 'pluginManager 迟到期间 off 必须为空')
+  // pm 就绪后（不写任何禁用配置）仍为空
+  pm = { listBundles: async () => [{ name: '@deepseek-ai/dsh-tools', enabled: true }], scopeCandidates: async () => [] }
+  const off2 = svc.hostOffForSession('s1')
+  assert.deepEqual(off2, [], '恢复后无禁用配置 off 仍为空')
+})
+
+test('G3-3: 内部实现包存在但只有未启用 bundle 的 owner 进 off（policy 层）', () => {
+  // 模拟预热结果：loadedOwners 只含真实 bundle 的 owner，内部实现包不在其中
+  const baseOff = ['@local/disabled-one'] // 只有未启用 bundle 的 owner
+  const off = resolveHostOff({ baseOff, workspace: undefined, session: undefined })
+  assert.ok(off.includes('@local/disabled-one'), '未启用 bundle 的 owner 应进 off')
+  assert.ok(!off.includes('@deepseek-ai/dsh-tools'), '内部实现包不能进 off（它不在 baseOff 里）')
+  assert.ok(!off.includes('@deepseek-ai/dsh-skill'), '内部实现包不能进 off')
+})
