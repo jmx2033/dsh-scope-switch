@@ -1,4 +1,4 @@
-# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）— 待审
+# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v4 — 待审
 
 > 目标：`@local/dsh-ayu`（全局启用的核心人格插件）改为全局未启用后，能按工作区/会话反向启用。
 > 前置已完成（实测）：移除 profile 幽灵 bundle `dsh-doubao-director` 后 ledger 干净；`ayu-dialog-binding` 已成功反向启用（allow→on→工具在本会话可见、其它会话屏蔽、热更新无需重启）。
@@ -29,16 +29,22 @@
 - 与宿主方言一致：宿主自己大量用 config 与嵌套表达式，我们允许它只是"看得懂宿主能看懂的东西"，信任边界由用户 allowlist 把守。
 
 ## 4. 验证计划
-1. 助手探针（allow-helper-probe 扩充，**经宿主 YAML `load` 路径构造 patch 行**，而非手写 JS 对象）：正例——普通行带合法 config object（含嵌套 `!!js` 值，用 `!!js` 字面量经 load 解析）→ 配合 allowlist eligible；负例——config 为 null/标量/数组/根级 `!!js` 表达式 → bad-patch；交叉负例——带合法 config 但 disallowed-field / foreign-id / foreign-name / name-outside-package 仍分别拒绝；保留原有字段白名单负例。通过真实解析证明"根级 `!!js` 拒、嵌套 `!!js` 保留"的不同处理。
+1. 助手探针（allow-helper-probe 扩充，**经宿主 YAML `load` 路径构造 patch 行**，而非手写 JS 对象）：正例——普通行带合法 config object（含嵌套 `!!js` 值，用 `!!js` 字面量经 load 解析）→ 配合 allowlist eligible，**并断言该嵌套 `!!js` 节点原样保留在 `hostScopeProvisionalPatches()` 返回的 patch 中**（证明不只是"候选通过"，而是配置真的进入装载）；负例——config 为 null/标量/数组/根级 `!!js` 表达式 → bad-patch；交叉负例——带合法 config 但 disallowed-field / foreign-id / foreign-name / name-outside-package 仍分别拒绝；保留原有字段白名单负例。通过真实解析证明"根级 `!!js` 拒、嵌套 `!!js` 保留"的不同处理。
 2. 实测：dsh-ayu 从 selected 移除后，候选 reasons 从 `bad-patch` 变为只剩 `no-user-ack`；allow→on→人格注入/工具按会话生效。
 3. 真机：dsh-ayu 全局未启用，当前会话 on 生效、其它会话不注入；设置页仍显示未启用。
-4. 回归：精确命令 `node --test test/*.test.mjs`（实跑数为准，当前 82：10 文件）；探针**全量执行** `for f in prototype/*-probe.mjs; do node "$f"; done`（当前 16 个探针文件，逐个记录 pass/fail，不只挑 8 个）；`node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
+4. 回归：精确命令 `node --test test/*.test.mjs`（实跑数为准，当前 82：10 文件）；探针**全量执行**（当前 16 个 `prototype/*-probe.mjs`）。PowerShell 命令（默认 shell，可聚合任一失败）：
+   ```powershell
+   $fail = 0
+   Get-ChildItem prototype/*-probe.mjs | ForEach-Object { node $_.FullName | Select-Object -Last 1; if ($LASTEXITCODE -ne 0) { $fail++ } }
+   if ($fail -gt 0) { throw "$fail probe(s) failed" }
+   ```
+   `node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
 
 ## 5. 部署（精确步骤）
 1. 改单一真源 `host-patch/patch11-helpers.js`（checkRows 条件）；
-2. `node host-patch/make-patches.mjs` 重新生成，逐字核对 `host-patch/patched/dsh-app-boot/lib/index.js` 内含新条件、且仅此一处变化；
+2. `node host-patch/make-patches.mjs` 重新生成；**逐字核对 `host-patch/patched/` 整棵生成树的差异**——逐文件 diff 确认只有 `dsh-app-boot/lib/index.js` 变化、且只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部文件，必须确保其它 patched 产物无意外变化）；
 3. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）；
-4. 取当前 installed app-boot 的 SHA-256（`Get-FileHash ... -Algorithm SHA256`），加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）；
+4. 取当前 installed app-boot 的 SHA-256（`Get-FileHash ... -Algorithm SHA256`），**先验证它匹配已审查的旧生成物哈希**（即当前 HEAD 生成的 app-boot sha256，或 git 历史中已登记的旧 patched 哈希）——确认它是我们此前部署的可信版本，而非任意被改动内容；只有验证通过才加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）。否则 `prevMatch=true` 会自我确认、失去来源可信性；
 5. `node host-patch/apply.mjs` dry-run，确认 app-boot `prevMatch=true`、无 STALE-REFUSED；
 6. **关闭 DSH**（所有进程归 0）；
 7. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot；
