@@ -1,4 +1,4 @@
-# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v6 — 待审
+# 设计：允许候选 patch 普通行携带 config 字段（让 dsh-ayu 可反向启用）v7 — 待审
 
 > 目标：`@local/dsh-ayu`（全局启用的核心人格插件）改为全局未启用后，能按工作区/会话反向启用。
 > 前置已完成（实测）：移除 profile 幽灵 bundle `dsh-doubao-director` 后 ledger 干净；`ayu-dialog-binding` 已成功反向启用（allow→on→工具在本会话可见、其它会话屏蔽、热更新无需重启）。
@@ -40,23 +40,57 @@
    ```
    `node host-patch/apply.mjs` dry-run。注意：测试须隔离 DSH_HOME（G3-1/G3-2 已改为临时 home），否则真实 allowlist 会污染"无禁用配置 off=[]"断言。
 
-## 5. 部署（精确步骤）
-1. 改单一真源 `host-patch/patch11-helpers.js`（checkRows 条件）；
-2. **生成前先保存可信基线快照**：`patched/` 被 .gitignore 忽略、普通 git diff 无法判定整树差异，故运行 make-patches 前先对 `host-patch/patched/` 逐文件记录「相对路径 + SHA256」快照。可执行的 PowerShell（相对路径用 `FullName.Substring` 派生，两份快照用同一规范）：
+## 5. 部署（精确步骤，全部命令可执行）
+> 信任模型：`host-patch/patch11-helpers.js` 与 `host-patch/make-patches.mjs` 是 **git tracked、已审查**的源码；`patched/` 被 .gitignore 忽略、无 git 历史，不能作为信任锚。信任锚 = **当前已审查源码能复现出 installed 哈希**。
+
+在 PowerShell 中执行以下步骤（工作目录 = 插件根）：
+
+1. **改源码前先验证信任锚**：用当前（未改的）tracked 源码重新生成一次并比对 installed：
    ```powershell
+   node host-patch/make-patches.mjs
+   $appboot = (Get-FileHash 'host-patch/patched/dsh-app-boot/lib/index.js' -Algorithm SHA256).Hash.ToLower()
+   ```
+   由 Node 取 installed 路径（避免 PowerShell 拼接错误；APP_DSH() 来自 paths.mjs，与 make-patches/apply 同一解析目标）：
+   ```powershell
+   $inst = node --input-type=module -e "import { APP_DSH } from './host-patch/paths.mjs'; import { join } from 'node:path'; console.log(join(APP_DSH(), 'dsh-app-boot', 'lib', 'index.js'))"
+   $instHash = (Get-FileHash $inst -Algorithm SHA256).Hash.ToLower()
+   if ($instHash -ne $appboot) { throw "installed hash 与当前已审查源码生成物不一致（$instHash != $appboot）— 停止，先排查来源" }
+   ```
+   通过即证明：installed 来自当前已审查源码（可复现），可信。**保存两个快照文件路径变量**供后续比对：
+   ```powershell
+   $snapBefore = Join-Path $env:TEMP 'scope-switch-patched-before.txt'
    $base = (Resolve-Path host-patch/patched).Path
    Get-ChildItem host-patch/patched -Recurse -File | ForEach-Object {
      $rel = $_.FullName.Substring($base.Length + 1)
      "$rel " + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-   } | Sort-Object | Set-Content <快照文件>
+   } | Sort-Object | Set-Content $snapBefore
    ```
-   另单独记下旧 `dsh-app-boot/lib/index.js` 的 SHA256（记为 OLD_APPBOOT_SHA）。此快照即生成前基线。
-3. `node host-patch/make-patches.mjs` 重新生成；生成后按同一方式再取一份逐文件+SHA256 快照，与步骤 2 基线比较：**完整路径集合必须一致**，且**只有 `dsh-app-boot/lib/index.js` 的哈希改变**，其余文件哈希逐一相同；对 app-boot 再做文本 diff，确认只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部文件，必须确保其它 patched 产物无意外变化）。
+
+2. 改单一真源 `host-patch/patch11-helpers.js`（checkRows 条件）。
+
+3. 重新生成并比对整树：
+   ```powershell
+   node host-patch/make-patches.mjs
+   $snapAfter = Join-Path $env:TEMP 'scope-switch-patched-after.txt'
+   $base = (Resolve-Path host-patch/patched).Path
+   Get-ChildItem host-patch/patched -Recurse -File | ForEach-Object {
+     $rel = $_.FullName.Substring($base.Length + 1)
+     "$rel " + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+   } | Sort-Object | Set-Content $snapAfter
+   $diff = Compare-Object (Get-Content $snapBefore) (Get-Content $snapAfter)
+   ```
+   要求：`$diff` 中**只有** `dsh-app-boot/lib/index.js` 那一行（路径集合一致、仅该内容哈希变化）；其余文件哈希逐一相同。对 app-boot 再做文本 diff，确认只有 checkRows 条件那一处改动（apply 遍历 manifest.files 写全部，必须确保其它产物无意外变化）。
+
 4. `node --check host-patch/patched/dsh-app-boot/lib/index.js`（语法）。
-5. 取当前 installed app-boot 的 SHA-256，路径必须来自 `host-patch/paths.mjs` 的 `APP_DSH()`（与 make-patches/apply 实际解析目标一致，避免多安装候选时校验错路径）：`Join-Path (APP_DSH()) 'dsh-app-boot/lib/index.js'`。**独立信任锚**：installed hash 必须先等于**当前 git 提交中已审查的 `host-patch/patched/dsh-app-boot/lib/index.js` 哈希**（即生成前 OLD_APPBOOT_SHA，且该值应能在 git 历史/先前审查记录中核验为已交付版本，而非仅靠本次快照自证）——确认 installed 是我们此前部署的可信版本。只有验证通过才把该哈希加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单（作为可迁移旧补丁）。否则 `prevMatch=true` 只是字节相同的自我确认，不能证明来源可信；
-6. `node host-patch/apply.mjs` dry-run，确认 app-boot `prevMatch=true`、无 STALE-REFUSED；
-7. **关闭 DSH**（所有进程归 0）；
-8. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot；
+
+5. 把 installed 哈希（即步骤 1 的 `$instHash`，已验证来自可信源码）加入 `host-patch/deployed-previous.json` 的 `dsh-app-boot/lib/index.js` 白名单，作为可迁移旧补丁。
+
+6. `node host-patch/apply.mjs` dry-run，确认 app-boot `alreadyPatched=true` / `prevMatch=true`、无 STALE-REFUSED。
+
+7. **关闭 DSH**（所有进程归 0）。
+
+8. `node host-patch/apply.mjs --apply`（唯一写入命令；不用过时的 `apply-patch.cmd`），确认 wrote app-boot。
+
 9. 重启 DSH，真机验证（§4.3）。
 
 ## 6. 结论待审
