@@ -60,7 +60,7 @@ fs.mkdirSync(NM_LOCAL, { recursive: true })
 if (!linkOk) fs.symlinkSync(PLUGIN_SRC, NM_LINK, 'junction')
 console.log('profile updated; link:', linkOk ? 'exists' : 'created')
 
-// 3. 宿主补丁（apply.mjs 校验哈希后写入 5 个 patched 文件；stale 时 exit 2 → 抛错 → 不改名 app.asar）
+// 3. 宿主补丁（apply.mjs 校验哈希后写入 manifest 11 个 patched 文件中的实际 10 个；dsh-agent-loop 仅登记无补丁；stale 时 exit 2 → 抛错 → 不改名 app.asar）
 try { execFileSync(process.execPath, [path.join(HERE, 'apply.mjs'), '--apply'], { cwd: ROOT, stdio: 'inherit' }) }
 catch (e) { console.error('apply.mjs FAILED — aborting; profile link written but app.asar NOT renamed. rollback: node host-patch/rollback.mjs --apply'); process.exit(1) }
 

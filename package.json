@@ -15,5 +15,11 @@
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "inject": ["@deepseek-ai/dsh-client-ui-context-menu"], "platform": "web" }
   },
-  "license": "MIT"
+  "license": "MIT",
+  "scripts": {
+    "dsh:doctor": "node host-patch/doctor.mjs",
+    "dsh:install": "node host-patch/doctor.mjs && node host-patch/deploy.mjs --apply",
+    "dsh:uninstall": "node host-patch/rollback.mjs --apply",
+    "dsh:rebase": "node host-patch/rebase.mjs"
+  }
 }

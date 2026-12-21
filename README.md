@@ -126,7 +126,27 @@
 
 ## 安装 / 部署
 
-依赖 **宿主补丁**（修改 DSH 安装目录下 `resources/app/dsh/node_modules/@deepseek-ai/*/lib/index.js`，共 8 个文件）+ 本插件（profile 依赖 + `@local/dsh-scope-switch` link）。
+### 快速安装（推荐，需先关闭 DSH）
+
+```powershell
+cd D:\dsh-plugins\dsh-scope-switch
+npm run dsh:doctor     # 只读预检：看 state 与版本是否锁定
+npm run dsh:install    # = doctor 预检 → deploy.mjs --apply（唯一写入点，内部调 apply）
+# 重启 DSH 生效
+```
+
+**doctor 四态与 exit code**（`npm run dsh:doctor`）：
+
+| state | 含义 | exit | 下一步 |
+|---|---|---|---|
+| CLEAN | 未装补丁（全部原件） | 0 | 可 install |
+| PATCHED | 已装补丁且哈希合法 | 0 | 无需重装；幂等 |
+| UPGRADABLE | 宿主版本变+哈希陌生 | 2 | **先 rebase**：`npm run dsh:rebase`（dry-run）→ 人工核对 → `node host-patch/make-patches.mjs` → install。UPGRADABLE 时 install 恒拒绝，`--force-known-foreign` 无效 |
+| UNKNOWN | 版本未变但哈希陌生 | 2 | 确认是受控迁移才 `node host-patch/apply.mjs --apply --force-known-foreign`；否则先排查文件被谁改过 |
+
+**定位**：这是**需要宿主补丁的高级插件**，非普通插件市场一键安装品。宿主升级后必须 rebase（补丁锚点精确匹配源码，格式变动会在 make-patches 阶段硬失败，不会静默产出坏补丁）。
+
+依赖 **宿主补丁**（修改 DSH 安装目录下 `resources/app/dsh/node_modules/@deepseek-ai/*/lib/index.js`，共 11 个文件，其中 dsh-agent-loop 仅登记无补丁、实际写 10 个）+ 本插件（profile 依赖 + `@local/dsh-scope-switch` link）。
 
 **首次部署**（需要先**关闭 DSH**）：
 
@@ -152,7 +172,7 @@
 
 ```powershell
 cd D:\dsh-plugins\dsh-scope-switch
-# 插件单测（33 项；无需 DSH 运行；只在临时目录写，不动真实配置）
+# 插件单测（78 项：10 个 test 文件；无需 DSH 运行；只在临时目录写，不动真实配置）
 node --test --test-isolation=none test/policy.test.mjs test/scope-config.test.mjs test/scope-switch-service.test.mjs test/host-plugins.test.mjs
 
 # 宿主补丁探针（真实 cordis/Loader + 临时 @probe/plugin-a|b + mock scopeSwitch；隔离）
@@ -160,8 +180,11 @@ node prototype/host-mask-premise-probe.mjs     # 8: owner 经 ctx.fiber.entry �
 node prototype/host-mask-services-probe.mjs    # 8: 四个真实服务可在隔离 root 装载
 node prototype/host-mask-commands-probe.mjs    # 5: commands owner/off 过滤
 node prototype/host-mask-tools-probe.mjs       # 16: tools 过滤/restriction/多 key/祖先回落/toolOrder
-node prototype/host-mask-prompt-probe.mjs      # 13: section/context/variable/tools/suppressor/waterfall/refreshContext
+node prototype/host-mask-prompt-probe.mjs      # 15: section/context/variable/tools/suppressor/waterfall/refreshContext
 node prototype/host-mask-skill-probe.mjs       # 8: provider/runtime 过滤/同名回落/cache key
+node prototype/provisional-A-probe.mjs        # 42: Patch11 helper 身份/安全门/ledger
+node prototype/junction-probe.mjs             # 4: junction 包 name-outside-package 修复
+node prototype/g0-path-portability.mjs        # 6: 路径可移植性假目录验收
 
 node host-patch/verify-tools.mjs   # 静态断言（其它 verify-*.mjs 为早期阶段验证）
 node host-patch/apply.mjs          # dry-run（不写文件）
@@ -196,6 +219,9 @@ node host-patch/apply.mjs          # dry-run（不写文件）
 
 | 现象 | 处理 |
 |---|---|
+| `npm run dsh:doctor` → `UPGRADABLE` | 宿主版本变了：先 `npm run dsh:rebase`（dry-run 看分类）→ 人工核对 → make-patches → install；**不要**用 force 绕过 |
+| `npm run dsh:doctor` → `UNKNOWN` | 版本未变但文件哈希陌生：先查谁改了文件；确属受控迁移才 `apply.mjs --apply --force-known-foreign` |
+| DSH 升级后 doctor 仍 CLEAN/0 | 版本变但目标文件仍是原件（方案双条件）：**升级后先 rebase**，不要直接 install 把旧补丁写入新版本 |
 | `apply.mjs` → `STALE-REFUSED … current=… neither original nor patched` | 安装目录文件既不是 manifest 原件也不是现 patched（可能是 DSH 升级换了源 / 被别的补丁改过 / 旧补丁 hash 未登记）。**不要跳过校验**：DSH 升级 → 用 `rebase.mjs`；上一轮我方旧补丁 → 把该 hash 加进 `deployed-previous.json`（apply 会先备份再写） |
 | `apply.mjs --apply` → `exit 3` | 备份阶段失败：**还没有写任何目标**；修好（磁盘/权限）后重跑 |
 | `apply.mjs --apply` → `exit 4` | 阶段 2 写目标时失败：**可能已部分写入**（所有备份已在阶段 1 完成，在 `backups/pre-apply-<ts>/`）；先看输出与备份，不要当整体回滚；修好后重跑 apply（会识别已 patched 的文件不重写） |
