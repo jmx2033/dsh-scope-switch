@@ -13,7 +13,8 @@
     ],
     "dsh-app-boot/lib/index.js": [
       "d9736a043ee6466813f584ea4ed33e19aac0dc6d3369e01e42d6e671509a1e83",
-      "ea78c336e09907a5275e265bf5750f541eca347073618a2d52d3e02e6231dd00"
+      "ea78c336e09907a5275e265bf5750f541eca347073618a2d52d3e02e6231dd00",
+      "7a1feda22d14d5ccc343eeba9051a7d2e16c117b2916076c3bc443eea9af3e7b"
     ],
     "dsh-plugin-manager/lib/index.js": [
       "2b23b8cdcf5e7e380b6840b21365b71b4ac5bf1748c8b84887eab17909343458"
