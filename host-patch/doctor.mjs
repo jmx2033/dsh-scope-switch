@@ -39,7 +39,6 @@ export function diagnose() {
     const target = path.join(appDsh, ...f.rel.split('/'))
     const cur = fs.existsSync(target) ? sha(fs.readFileSync(target)) : 'missing'
     const prevs = Array.isArray(prevMap[f.rel]) ? prevMap[f.rel] : []
-    const known = cur === orig || cur === patched || prevs.includes(cur) || cur === 'missing'
     let status = 'unknown'
     if (cur === orig) status = 'original'
     else if (cur === patched && patched !== null) { status = 'patched'; patchedCount++ }
@@ -47,7 +46,8 @@ export function diagnose() {
     else if (cur === 'missing') status = 'missing'
     files.push({ rel: f.rel, status, cur: cur.slice(0, 12) })
   }
-  const unknownRel = files.filter((f) => f.status === 'unknown').map((f) => f.rel)
+  // missing 也视为异常：缺文件时 apply 会拒，不能报 CLEAN/0 放行
+  const unknownRel = files.filter((f) => f.status === 'unknown' || f.status === 'missing').map((f) => f.rel)
   let state, exitCode, reasons = []
   if (!versionOk && unknownRel.length > 0) {
     state = 'UPGRADABLE'; exitCode = 2

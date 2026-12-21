@@ -26,7 +26,10 @@ function makeFake(opts = {}) {
       if (fs.existsSync(o)) write(target, fs.readFileSync(o))
     } else if (opts.mode === 'patched') {
       const p = path.join(ROOT, 'patched', ...f.rel.split('/'))
+      const o = path.join(ROOT, 'original', ...f.rel.split('/'))
+      // 无 patched 文件的项（如 dsh-agent-loop）保持原件，与真机 patched 状态一致
       if (fs.existsSync(p)) write(target, fs.readFileSync(p))
+      else if (fs.existsSync(o)) write(target, fs.readFileSync(o))
     } else {
       write(target, 'FOREIGN-CONTENT-' + f.rel) // 陌生哈希
     }
@@ -116,5 +119,19 @@ test('G1-7: doctor CLI 在含空格路径下正常输出（fileURLToPath 修复�
     catch (e) { out = (e.stdout || '') + (e.stderr || ''); code = e.status ?? 1 }
     assert.match(out, /\[doctor\] state=/, '含空格路径下应打印 state，不能静默 exit 0')
     assert.equal(code, 0) // 复制的是已打补丁的原件哈希，真机 APP_DSH 仍 PATCHED
+  } finally { fs.rmSync(T, { recursive: true, force: true }) }
+})
+
+test('G1-8: 宿主目标文件缺失 → 不判 CLEAN/0（missing 计入 unknownRel）', () => {
+  const { T, appDsh } = makeFake({ mode: 'clean' })
+  // 删掉一个目标文件制造 missing
+  const one = path.join(appDsh, ...manifest.files[0].rel.split('/'))
+  try { fs.unlinkSync(one) } catch {}
+  try {
+    const r = runDoctor(appDsh)
+    assert.ok(!/state=CLEAN/.test(r.out))
+    assert.equal(r.code, 2)
+    assert.match(r.out, /state=UNKNOWN|state=UPGRADABLE/)
+    assert.match(r.out, /missing/)
   } finally { fs.rmSync(T, { recursive: true, force: true }) }
 })

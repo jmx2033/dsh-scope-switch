@@ -141,8 +141,8 @@ npm run dsh:install    # = doctor 预检 → deploy.mjs --apply（唯一写入�
 |---|---|---|---|
 | CLEAN | 未装补丁（全部原件） | 0 | 可 install |
 | PATCHED | 已装补丁且哈希合法 | 0 | 无需重装；幂等 |
-| UPGRADABLE | 宿主版本变+哈希陌生 | 2 | **先 rebase**：`npm run dsh:rebase`（dry-run）→ 人工核对 → `node host-patch/make-patches.mjs` → install。UPGRADABLE 时 install 恒拒绝，`--force-known-foreign` 无效 |
-| UNKNOWN | 版本未变但哈希陌生 | 2 | 确认是受控迁移才 `node host-patch/apply.mjs --apply --force-known-foreign`；否则先排查文件被谁改过 |
+| UPGRADABLE | 宿主版本变+哈希陌生 | 2 | **先 rebase**：`npm run dsh:rebase`（dry-run 看分类）→ 确认后 `node host-patch/rebase.mjs --apply`（关 DSH）→ 人工核对 → `node host-patch/make-patches.mjs` → install。UPGRADABLE 时 install 恒拒绝，`--force-known-foreign` 无效 |
+| UNKNOWN | 版本未变但哈希陌生 | 2 | 先排查文件被谁改过并找回原件/重签；`--force-known-foreign` 只跳过本诊断层，apply 仍以陌生哈希 STALE-REFUSED，不是真正的恢复办法 |
 
 **定位**：这是**需要宿主补丁的高级插件**，非普通插件市场一键安装品。宿主升级后必须 rebase（补丁锚点精确匹配源码，格式变动会在 make-patches 阶段硬失败，不会静默产出坏补丁）。
 
@@ -173,7 +173,7 @@ npm run dsh:install    # = doctor 预检 → deploy.mjs --apply（唯一写入�
 ```powershell
 cd D:\dsh-plugins\dsh-scope-switch
 # 插件单测（78 项：10 个 test 文件；无需 DSH 运行；只在临时目录写，不动真实配置）
-node --test --test-isolation=none test/policy.test.mjs test/scope-config.test.mjs test/scope-switch-service.test.mjs test/host-plugins.test.mjs
+node --test test/*.test.mjs
 
 # 宿主补丁探针（真实 cordis/Loader + 临时 @probe/plugin-a|b + mock scopeSwitch；隔离）
 node prototype/host-mask-premise-probe.mjs     # 8: owner 经 ctx.fiber.entry 可取（派生的 this.ctx）
@@ -195,7 +195,7 @@ node host-patch/apply.mjs          # dry-run（不写文件）
 - `lib/`：`index.js`（服务+HTTP）、`client.js`（面板/菜单/SVG）、`config.js`（存储/锁/回滚）、`policy.js`（合并规则）
 - `test/`：policy / config / service / host
 - `prototype/`：探针源码与输出（`*-output.txt`）
-- `host-patch/`：`stage.mjs`、`make-patches.mjs`（Patch 1–10）、`apply.mjs`、`rebase.mjs`、`deploy.mjs`、`rollback.mjs`、`recover-originals.mjs`、`verify-*.mjs`、`manifest.json`、`deployed-previous.json`、`apply-patch.cmd`、`after-dsh-upgrade.cmd`、`deploy.cmd`、`rollback.cmd`、`evidence-standard.patch.yml`、`original-extra/`（参考用副本，不 patch）
+- `host-patch/`：`stage.mjs`、`make-patches.mjs`（Patch 1–12）、`apply.mjs`、`rebase.mjs`、`deploy.mjs`、`rollback.mjs`、`recover-originals.mjs`、`verify-*.mjs`、`manifest.json`、`deployed-previous.json`、`apply-patch.cmd`、`after-dsh-upgrade.cmd`、`deploy.cmd`、`rollback.cmd`、`evidence-standard.patch.yml`、`original-extra/`（参考用副本，不 patch）
 - `docs/`：设计/原型/审查文档（如 `宿主插件-作用域屏蔽-设计.md`、`宿主补丁-Registry-实施设计.md`）
 
 **宿主补丁清单**（`make-patches.mjs` 生成；`patched/` 与 `original/` 不入库，本地生成）
@@ -219,8 +219,8 @@ node host-patch/apply.mjs          # dry-run（不写文件）
 
 | 现象 | 处理 |
 |---|---|
-| `npm run dsh:doctor` → `UPGRADABLE` | 宿主版本变了：先 `npm run dsh:rebase`（dry-run 看分类）→ 人工核对 → make-patches → install；**不要**用 force 绕过 |
-| `npm run dsh:doctor` → `UNKNOWN` | 版本未变但文件哈希陌生：先查谁改了文件；确属受控迁移才 `apply.mjs --apply --force-known-foreign` |
+| `npm run dsh:doctor` → `UPGRADABLE` | 宿主版本变了：先 `npm run dsh:rebase`（dry-run 看分类）→ 确认后 `node host-patch/rebase.mjs --apply`（关 DSH）→ 人工核对 → make-patches → install；**不要**用 force 绕过 |
+| `npm run dsh:doctor` → `UNKNOWN` | 版本未变但文件哈希陌生：先查谁改了文件并找回原件/走 rebase；`--force-known-foreign` 只跳过诊断层，apply 仍会因陌生哈希 STALE-REFUSED |
 | DSH 升级后 doctor 仍 CLEAN/0 | 版本变但目标文件仍是原件（方案双条件）：**升级后先 rebase**，不要直接 install 把旧补丁写入新版本 |
 | `apply.mjs` → `STALE-REFUSED … current=… neither original nor patched` | 安装目录文件既不是 manifest 原件也不是现 patched（可能是 DSH 升级换了源 / 被别的补丁改过 / 旧补丁 hash 未登记）。**不要跳过校验**：DSH 升级 → 用 `rebase.mjs`；上一轮我方旧补丁 → 把该 hash 加进 `deployed-previous.json`（apply 会先备份再写） |
 | `apply.mjs --apply` → `exit 3` | 备份阶段失败：**还没有写任何目标**；修好（磁盘/权限）后重跑 |
